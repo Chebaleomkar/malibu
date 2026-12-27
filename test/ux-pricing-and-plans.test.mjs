@@ -422,7 +422,7 @@ test('renderModelCards, index.html, models/index.html, and build-seo-models expo
   assert.match(modelsHtml, />Input \/ 1M</);
   assert.match(modelsHtml, />Output \/ 1M</);
   assert.match(modelsHtml, />vs Official prices</);
-  assert.match(modelsHtml, /<h1>Models &amp; pricing\.<\/h1>/);
+  assert.match(modelsHtml, /<h1>Models\.<\/h1>/);
   assert.match(modelsHtml, /data-live-popular-models/);
   assert.match(modelsHtml, /class="pricing-tier-card pricing-tier-card--featured">[\s\S]*?Member Tiers/);
   assert.match(modelsHtml, /Save on every request[\s\S]*Start with Unlimited[\s\S]*Pay less for repeated prompts[\s\S]*More control over your AI/);
