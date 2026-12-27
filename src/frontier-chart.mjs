@@ -237,9 +237,10 @@ export function renderFrontierSvg(
       + `<text class="fr-threshold-label" x="${Math.min(pad.left + plotW - 6, capX - 6).toFixed(1)}" y="${pad.top + 13}" text-anchor="${capX > pad.left + 80 ? 'end' : 'start'}">Cap: ${escapeHtml(formatFrontierUsd(numericCap))}</text>`
     : '';
 
-  // Draw dots with non-Pareto behind Pareto behind recommended/selected.
+  // Draw dots with non-Pareto behind Pareto behind recommended. Opening a dot
+  // must not reorder them, or keyboard users lose their place.
   const drawOrder = [...points].sort((a, b) => {
-    const rank = (p) => (p.id === selectedId ? 3 : (p.isRecommended ? 2 : (p.isPareto ? 1 : 0)));
+    const rank = (p) => (p.isRecommended ? 2 : (p.isPareto ? 1 : 0));
     return rank(a) - rank(b);
   });
 
@@ -406,7 +407,6 @@ export function mountFrontierPanel(container, {
   };
 
   let shellRendered = false;
-  let restoringFocus = false;
 
   function ensureShell() {
     if (shellRendered) return;
@@ -517,14 +517,10 @@ export function mountFrontierPanel(container, {
       objective: state.objective,
     });
 
+    // selectedId is only set when the user opens a dot; otherwise the card
+    // follows the top pick for the current controls.
     const active = evaluated.points.find((p) => p.id === state.selectedId)
-      || evaluated.recommended
-      || frontier[frontier.length - 1]
-      || evaluated.points[0];
-
-    if (active && state.selectedId !== active.id && !evaluated.points.some((p) => p.id === state.selectedId)) {
-      state.selectedId = active.id;
-    }
+      || evaluated.recommended;
 
     if (matchEl) {
       matchEl.textContent = evaluated.eligibleCount === 0
@@ -544,11 +540,12 @@ export function mountFrontierPanel(container, {
         const match = [...canvas.querySelectorAll('[data-frontier-id]')].find(
           (el) => el.dataset.frontierId === effectiveFocusId,
         );
-        if (match?.focus) {
-          restoringFocus = true;
-          try { match.focus(); } finally { restoringFocus = false; }
-        }
+        match?.focus?.();
       }
+    }
+
+    if (inspector && !active) {
+      inspector.innerHTML = '<p>No model matches these settings. Lower the minimum intelligence or raise the price cap.</p>';
     }
 
     if (inspector && active) {
@@ -604,6 +601,7 @@ export function mountFrontierPanel(container, {
   function onInput(e) {
     if (e.target.matches('[data-fr-floor]')) {
       state.floor = Math.round(Number(e.target.value) || 45);
+      state.selectedId = '';
       renderChartAndInspector();
     }
   }
@@ -611,6 +609,7 @@ export function mountFrontierPanel(container, {
   function onChange(e) {
     if (e.target.matches('[data-fr-cap]')) {
       state.cap = e.target.value || '';
+      state.selectedId = '';
       renderChartAndInspector();
     }
   }
@@ -619,6 +618,7 @@ export function mountFrontierPanel(container, {
     const objBtn = e.target.closest('[data-fr-objective]');
     if (objBtn) {
       state.objective = objBtn.dataset.frObjective || 'balanced';
+      state.selectedId = '';
       renderChartAndInspector();
       return;
     }
@@ -659,22 +659,10 @@ export function mountFrontierPanel(container, {
     renderChartAndInspector(state.selectedId);
   }
 
-  function onFocusIn(e) {
-    if (restoringFocus) return;
-    const pt = e.target.closest?.('[data-frontier-id]');
-    if (!pt) return;
-    const nextId = pt.dataset.frontierId || '';
-    if (nextId && nextId !== state.selectedId) {
-      state.selectedId = nextId;
-      renderChartAndInspector(nextId);
-    }
-  }
-
   container.addEventListener('input', onInput);
   container.addEventListener('change', onChange);
   container.addEventListener('click', onClick);
   container.addEventListener('keydown', onKeydown);
-  container.addEventListener('focusin', onFocusIn);
 
   return {
     update({ items, telemetry } = {}) {
@@ -687,7 +675,6 @@ export function mountFrontierPanel(container, {
       container.removeEventListener('change', onChange);
       container.removeEventListener('click', onClick);
       container.removeEventListener('keydown', onKeydown);
-      container.removeEventListener('focusin', onFocusIn);
     },
   };
 }

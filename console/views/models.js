@@ -1,4 +1,4 @@
-import { authMode, ensureDemoToken, getStatus, getDisplayRateCard, listModels } from '../api.js';
+import { authMode, ensureDemoToken, getStatus, getDisplayRateCard, listModels, listPublicModels } from '../api.js';
 import { memberDisplayNoteText } from '../../src/member-display-prices.mjs';
 import {
   buildLiveModelsList,
@@ -58,6 +58,8 @@ export function mount(root, { navigate, esc, toast }) {
   let activeView = 'table';
   let searchQuery = '';
   let liveItems = [];
+  // Full public catalog for the Frontier chart when no API key is in use.
+  let publicItems = null;
   let loaded = false;
   let modelStats = null;
   let frontierPanel = null;
@@ -250,14 +252,15 @@ export function mount(root, { navigate, esc, toast }) {
 
   function draw() {
     syncControls();
+    const sourceItems = activeView === 'frontier' && publicItems ? publicItems : liveItems;
     const cmpMap = new Map();
-    for (const it of liveItems) {
+    for (const it of sourceItems) {
       cmpMap.set(it, resolvePriceComparison(it.id, it.price, canonicalCatalogId));
     }
-    updateCounts(liveItems, cmpMap);
+    updateCounts(sourceItems, cmpMap);
 
     const q = searchQuery.trim().toLowerCase();
-    const filtered = liveItems.filter((it) => {
+    const filtered = sourceItems.filter((it) => {
       const cmp = cmpMap.get(it);
       if (activeFilter === 'vision' && !isVisionModel(it)) return false;
       if (activeFilter === 'tools' && !hasTools(it)) return false;
@@ -455,6 +458,7 @@ export function mount(root, { navigate, esc, toast }) {
           else applyTelemetry(el, modelStats);
         }
       });
+      const publicModels = authMode() === 'key' ? null : listPublicModels().catch(() => null);
       let modelsFetchErr = null;
       const [routability, routerStats, rateCard, status, modelsResp] = await Promise.all([
         fetch('/v1/stats/routability', { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -494,38 +498,48 @@ export function mount(root, { navigate, esc, toast }) {
         }
       }
       memberNote = rateCard ? memberDisplayNoteText(rateCard) : '';
-      const baseItems = buildPricingCatalog({ routability, routerStats, rateCard, liveModels: modelsResp });
-      const items = enrichCatalogWithLiveModels(baseItems, modelsResp, canonicalCatalogId);
-      const statusModels = Array.isArray(status?.models) ? status.models : [];
-      const statusMap = new Map(statusModels.map((m) => [String(m?.id || '').toLowerCase(), m]));
-      for (const item of items) {
-        const s = statusMap.get(String(item.serveId || item.id || '').toLowerCase());
-        if (s && s.available !== false && item.source === 'apple_silicon') {
-          item.status = 'live';
-          if (s.slots_free != null) item.slotsFree = s.slots_free;
-          if (s.total_slots != null) item.slotsTotal = s.total_slots;
-        }
-      }
-      liveItems = buildLiveModelsList({
-        modelsResp,
-        enrichedPricedItems: items,
-        canonicalize: canonicalCatalogId,
-        modelDisplayName,
-        allowCatalogFallback: false,
-        routerStats,
-        lookupPrice: (entry) => {
-          const candidates = [entry.id, ...(Array.isArray(entry.aliases) ? entry.aliases : [])]
-            .map((c) => (c == null ? '' : String(c).trim()))
-            .filter(Boolean);
-          for (const c of candidates) {
-            const p = listPrice(rateCard, c);
-            if (p) return p;
+      const buildItems = (resp) => {
+        const baseItems = buildPricingCatalog({ routability, routerStats, rateCard, liveModels: resp });
+        const items = enrichCatalogWithLiveModels(baseItems, resp, canonicalCatalogId);
+        const statusModels = Array.isArray(status?.models) ? status.models : [];
+        const statusMap = new Map(statusModels.map((m) => [String(m?.id || '').toLowerCase(), m]));
+        for (const item of items) {
+          const s = statusMap.get(String(item.serveId || item.id || '').toLowerCase());
+          if (s && s.available !== false && item.source === 'apple_silicon') {
+            item.status = 'live';
+            if (s.slots_free != null) item.slotsFree = s.slots_free;
+            if (s.total_slots != null) item.slotsTotal = s.total_slots;
           }
-          return null;
-        },
-      }).filter((item) => item && item.status !== 'off');
+        }
+        return buildLiveModelsList({
+          modelsResp: resp,
+          enrichedPricedItems: items,
+          canonicalize: canonicalCatalogId,
+          modelDisplayName,
+          allowCatalogFallback: false,
+          routerStats,
+          lookupPrice: (entry) => {
+            const candidates = [entry.id, ...(Array.isArray(entry.aliases) ? entry.aliases : [])]
+              .map((c) => (c == null ? '' : String(c).trim()))
+              .filter(Boolean);
+            for (const c of candidates) {
+              const p = listPrice(rateCard, c);
+              if (p) return p;
+            }
+            return null;
+          },
+        }).filter((item) => item && item.status !== 'off');
+      };
+      liveItems = buildItems(modelsResp);
       loaded = true;
       draw();
+      // Loads on its own so a slow public list never holds the table.
+      publicModels?.then((resp) => {
+        if (disposed || !resp) return;
+        const fullCatalog = buildItems(resp);
+        publicItems = fullCatalog.length ? fullCatalog : null;
+        if (activeView === 'frontier') draw();
+      }).catch(() => {});
     } catch (e) {
       if (disposed) return;
       el.className = 'c-models-empty err';
