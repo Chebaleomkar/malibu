@@ -76,7 +76,7 @@ export function formatTflopsClean(gflops) {
   return `${Math.round(num).toLocaleString('en-US')} GFLOPS`;
 }
 
-export function formatFlopTokens(tokens, { approx = true, unit = 'tok' } = {}) {
+export function formatFlopTokens(tokens, { approx = false, unit = 'tok' } = {}) {
   const num = Number(tokens);
   if (!Number.isFinite(num) || num <= 0) return '—';
   let body = '';
@@ -933,7 +933,7 @@ export function buildFlopShareToXUrl(miner, rank) {
   const model = typeof miner?.model === 'string' && miner.model.trim() ? ` (${miner.model.trim()})` : '';
   const metrics = [];
   const estTok = resolveFlopEstimatedTokens(miner);
-  if (estTok > 0) metrics.push(formatFlopTokens(estTok, { unit: 'tokens' }));
+  if (estTok > 0) metrics.push(`${formatFlopTokens(estTok, { unit: 'tokens' })} est.`);
   if (toNonNegNumber(miner?.capGflops) > 0) metrics.push(formatTflopsClean(miner.capGflops));
   if (!metrics.length && toNonNegNumber(miner?.totalPoints) > 0) metrics.push(`${formatPoints(miner.totalPoints)} pts`);
   const metricStr = metrics.length ? ` · ${metrics.join(' · ')}` : '';
