@@ -49,7 +49,7 @@ export const OFFICIAL_VALUE_MODELS = Object.freeze([
 const OFFICIAL_BY_ID = new Map(OFFICIAL_VALUE_MODELS.map((m) => [m.apiId, m]));
 
 export const VALUE_WORKLOADS = Object.freeze([
-  Object.freeze({ id: 'agent', label: 'Coding agent', mix: '95% cached input, 2% new input, 3% output' }),
+  Object.freeze({ id: 'agent', label: 'Coding agent', mix: '98% cached input, 1% new input, 1% output' }),
   Object.freeze({ id: 'coding', label: 'Chat, no cache', mix: '90% input, 10% output, nothing cached' }),
 ]);
 

@@ -196,11 +196,11 @@ export const WORKLOAD_PRESETS = Object.freeze({
   agent: {
     id: 'agent',
     label: 'Coding Agent (cached)',
-    shortLabel: 'Agent (95% cached)',
-    promptPct: 0.97,
-    completionPct: 0.03,
-    cachedPct: 0.95,
-    mixText: '95% cached input / 2% uncached input / 3% output (coding agent with conversation caching)',
+    shortLabel: 'Agent (98% cached)',
+    promptPct: 0.99,
+    completionPct: 0.01,
+    cachedPct: 0.98,
+    mixText: '98% cached input / 1% uncached input / 1% output (coding agent with conversation caching)',
   },
 });
 

@@ -36,8 +36,8 @@ const unlimitedPlan = { unlimited: { active: true, subscription_status: 'active'
 test('the suggested top-up shows tokens once live prices and the plan are known', () => {
   const guest = { rateCard: liveRateCard, signedIn: false, plan: null };
   assert.deepEqual(suggestedTopupValue(guest), {
-    text: "about 1.73B DeepSeek V4.1 Flash 1214 tokens, worth $82 at DeepSeek's peak price.* Credits never expire.",
-    note: '* Estimate for 95% cached input, 2% new input, 3% output. Your own mix changes the total. '
+    text: "about 3.94B DeepSeek V4.1 Flash 1214 tokens, worth $82 at DeepSeek's peak price.* Credits never expire.",
+    note: '* Estimate for 98% cached input, 1% new input, 1% output. Your own mix changes the total. '
       + 'Uses the 8% off member rate, which lasts 30 days. After that, credits bill at the standard rate. '
       + `DeepSeek's off-peak price is half. Official prices checked ${OFFICIAL_PRICES_CHECKED}.`,
   });
@@ -45,7 +45,7 @@ test('the suggested top-up shows tokens once live prices and the plan are known'
   assert.match(suggestedTopupValue(member).text, /1214 tokens/);
   // The refused model is quoted; one without a comparison gets an example.
   assert.match(suggestedTopupValue(guest, { modelId: 'gpt-6.2-astra' }).text, /^about \S+ GPT-6\.2 Astra tokens, worth \$\d+ at OpenAI's price/);
-  assert.match(suggestedTopupValue(guest, { modelId: 'claude-opus-5.5' }).text, /^credits for any paid model, for example about 1\.73B /);
+  assert.match(suggestedTopupValue(guest, { modelId: 'claude-opus-5.5' }).text, /^credits for any paid model, for example about 3\.94B /);
   // No prices, or a signed-in account whose plan is not known yet.
   assert.equal(suggestedTopupValue({ ...guest, rateCard: null }), null);
   assert.equal(suggestedTopupValue({ ...member, plan: null }), null);
