@@ -58,10 +58,10 @@
 <a href="#main-content" class="skip-link">Skip to content</a>
 
 <!--news-banner-->
-<div class="news-banner" role="region" aria-label="Site announcements" data-news-banner data-news-id="plans-up-to-12-off-2026-12-21">
-  <a class="news-banner-link" data-news-link href="/plans/">
-    <span class="news-banner-badge" data-news-badge>PRICING</span>
-    <span class="news-banner-text" data-news-text>Member Tiers: deposit $9+ in 30 days for up to 12% off 11 popular models. No subscription, credits never expire</span>
+<div class="news-banner" role="region" aria-label="Site announcements" data-news-banner data-news-id="unlimited-5-streams-per-seat-2026-12-26">
+  <a class="news-banner-link" data-news-link href="/unlimited/">
+    <span class="news-banner-badge" data-news-badge>UPGRADE</span>
+    <span class="news-banner-text" data-news-text>Malibu Unlimited Plan: 5 concurrent streams per $29 seat, up to 25 with 5 seats</span>
     <svg class="news-banner-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M4.25 2.5 L7.75 6 L4.25 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
   </a>
   <div class="news-banner-controls">
@@ -88,6 +88,7 @@
       <a href="/unlimited/">Unlimited</a>
       <a href="/affiliate/">Affiliate</a>
       <a href="/network/">Network</a>
+      <a href="/verify/" aria-current="page">Verify</a>
       <a href="https://malibu.tech/docs">Docs</a>
     </div>
     <a href="/console/keys/" class="nav-cta">
@@ -112,8 +113,32 @@
   <div class="verify-kicker">Intel TDX · RFC 9458 EHBP · Confined ZDR</div>
   <h1 class="verify-title">Verify Malibu&rsquo;s TEE</h1>
   <p class="verify-lead">
-    Check that <code>api.malibu.tech</code> runs in an Intel TDX enclave and that the key your requests are encrypted to was made there. Your browser verifies the live quote below; the CLI and the offline form repeat the same checks without trusting this page.
+    Check that <code>api.malibu.tech</code> runs in an Intel TDX enclave and that the key your requests are encrypted to was made there. Your browser verifies the live quote below; the CLI and the offline form repeat the same checks without trusting this page. Procurement documents and execution boundaries are in the <a href="/trust/">Trust Center</a>.
   </p>
+
+  <section class="verify-card verify-agent-card" id="agent-verify" aria-labelledby="agent-verify-heading">
+    <div class="verify-card-head">
+      <div>
+        <h2 id="agent-verify-heading">Ask your agent to verify Malibu</h2>
+        <div class="verify-meta">Claude Code · Codex · Cursor · OpenCode · any agent with a shell</div>
+      </div>
+      <div class="verify-card-actions">
+        <button id="copy-agent-prompt-btn" type="button" class="verify-btn">Copy prompt</button>
+      </div>
+    </div>
+    <p class="verify-summary">Paste this into a coding agent. It runs the checks on your machine against keys pinned in the prompt, not against this page, and reports what it could not verify.</p>
+    <div class="verify-code-box verify-code-box-multi verify-agent-prompt">
+      <pre><code id="agent-prompt-text">Verify Malibu's enclave, release and model receipts yourself. Do not rely on the malibu.tech/verify page. Report each check as passed, failed or not checked, with the values you saw.
+
+1. Enclave: run `npx @malibu-ai/sdk verify --json` (Node 20+). Report valid, quoteSignatureVerified, nonDebugPolicyVerified, ramOnlyKey, eventLog.verified, eventLog.composeHash, tcbStatus and codeIdentityPinned. A non-zero exit or a non-empty reasons list is a failure.
+
+2. Release: download https://malibu.tech/.well-known/malibu-enclave-releases.json and https://malibu.tech/.well-known/malibu-enclave-denylist.json, and each file's .sig (a raw 64-byte Ed25519 signature over the exact file bytes). Verify the releases file under public key 966402915431ac02a93f58a7ad8020b4820e293a473006412c7a06ae307a8e60 and the deny list under d6a4a97b15bee4f3e7a723e5dc6f1dc757070739905325576b542f2f6140f00a (raw Ed25519, hex). Then check that eventLog.composeHash from step 1 is a compose_hash in releases and is not in the deny list's revoked list.
+
+3. Models: fetch https://malibu.tech/api/model-verify. For each receipt, check public_key equals 642msr2zT868ArNDH5fUgF8i4LFK/rlZGl7Gym183ls= (base64), recompute SHA-256 of the RFC 8785 canonical JSON of payload and compare it with payload_sha256, and verify signature (base64 Ed25519) over those canonical bytes. Report the aggregate counts and every receipt that fails.
+
+4. Limits: say plainly what this does not prove. tcbStatus "not_evaluated" means Intel TCB level and PCK revocation were not checked. codeIdentityPinned false means genuine TDX hardware holds the key, but the code is identified only by the compose hash in step 2. Model receipts are signed by Malibu's routing relay, outside the enclave.</code></pre>
+    </div>
+  </section>
 
   <section class="verify-card" aria-labelledby="live-heading">
     <div class="verify-card-head">
@@ -129,6 +154,52 @@
     <p id="live-status-summary" class="verify-summary">Fetching <code>/.well-known/hpke-keys</code> and <code>/v1/ehbp/attestation</code>, then checking the Intel DCAP quote, the key binding, the pins below and the event log in your browser.</p>
     <div id="live-binding-fields" class="verify-kv-grid"></div>
     <div id="live-checks-list"></div>
+  </section>
+
+  <section class="verify-card" id="hop2" aria-labelledby="hop2-heading">
+    <div class="verify-card-head">
+      <div>
+        <h2 id="hop2-heading">Model machine evidence (Hop 2)</h2>
+        <div class="verify-meta">GPU host Intel TDX quote · NVIDIA NRAS attestation · Intel patch level</div>
+      </div>
+      <div class="verify-card-actions">
+        <span id="hop2-status-badge" class="verify-badge is-pending" role="status">WAITING FOR EVIDENCE</span>
+      </div>
+    </div>
+    <p id="hop2-summary" class="verify-summary">For each private reply, Malibu&rsquo;s enclave names the SHA-256 digest of an evidence bundle for the GPU machine that ran the model. Malibu apps link here with that digest. This card checks the bundle in your browser: the GPU host&rsquo;s Intel TDX quote, its binding to the end-to-end key, NVIDIA&rsquo;s GPU attestation tokens and Intel&rsquo;s patch level for the host.</p>
+    <form id="hop2-form" class="verify-form">
+      <label for="hop2-digest">Evidence digest</label>
+      <input id="hop2-digest" type="text" placeholder="sha256:&lt;64 lowercase hex&gt;" autocomplete="off" spellcheck="false" />
+      <!-- hop2-key:start -->
+      <label for="hop2-api-key">Malibu API key (the evidence endpoint needs one)</label>
+      <input id="hop2-api-key" type="password" autocomplete="off" spellcheck="false" />
+      <p class="verify-note">The key is sent only to api.malibu.tech, in an Authorization header. It stays in this tab&rsquo;s memory and is never stored or put in the address. To keep it out of the browser, download the evidence with the command below and choose the file instead.</p>
+      <!-- hop2-key:end -->
+      <label for="hop2-evidence-file">Or choose the downloaded evidence file</label>
+      <input id="hop2-evidence-file" type="file" accept="application/json,.json" />
+      <label for="hop2-evidence-text">Or paste the evidence JSON (must be the exact bytes served)</label>
+      <textarea id="hop2-evidence-text" rows="3" spellcheck="false" placeholder='{"v":1,"policy_sha256":"...","cpu":{...},"gpu":[...],"binding":{...}}'></textarea>
+      <label class="verify-check-label"><input id="hop2-as-of" type="checkbox" /> Check as of when the evidence was issued (for an expired bundle; revocation lists and Intel collateral are still current ones)</label>
+      <div class="verify-form-actions">
+        <button id="hop2-verify-btn" type="submit" class="verify-btn">Verify Hop 2</button>
+      </div>
+    </form>
+    <div class="verify-subhead">Download the evidence yourself</div>
+    <div class="verify-code-box">
+      <code id="hop2-curl-text">curl -sf -H "Authorization: Bearer $MALIBU_API_KEY" https://api.malibu.tech/v1/ehbp/upstream-evidence/sha256:&lt;64 hex&gt; -o malibu-evidence.json</code>
+      <button id="hop2-copy-curl-btn" type="button" class="verify-btn">Copy</button>
+    </div>
+    <details class="verify-details">
+      <summary>Paste a receipt summary from a Malibu app</summary>
+      <p class="verify-note">A <code>malibu.verifiable-receipt.v1</code> summary names the evidence digest. Only that evidence is verified; the receipt&rsquo;s other fields are claims by the device that wrote it, and are compared with the evidence after it verifies.</p>
+      <textarea id="hop2-receipt" rows="4" spellcheck="false" placeholder='{"schema":"malibu.verifiable-receipt.v1", ...}'></textarea>
+      <div class="verify-form-actions">
+        <button id="hop2-receipt-btn" type="button" class="verify-btn">Read receipt</button>
+      </div>
+      <div id="hop2-receipt-output" aria-live="polite"></div>
+    </details>
+    <p class="verify-note">Collateral from Intel and NVIDIA is relayed by malibu.tech/api/tee-collateral because those services do not allow browser requests; every signature in it is checked here against Intel&rsquo;s and NVIDIA&rsquo;s pinned root keys. The relay cannot forge a result, but it can withhold one: then the card says what was not checked.</p>
+    <div id="hop2-output" class="verify-manual-output" aria-live="polite"></div>
   </section>
 
   <section class="verify-card" id="models" aria-labelledby="kbf-heading">
@@ -168,7 +239,7 @@
     </p>
     <div class="verify-kv-grid">
       <div class="verify-kv"><div class="verify-k">MRTD</div><div class="verify-v"><code class="verify-hex" id="ref-mrtd">2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70</code></div></div>
-      <div class="verify-kv"><div class="verify-k">RTMR0</div><div class="verify-v"><code class="verify-hex" id="ref-rtmr0">68102e7b524af310f7b7d426ce75481e36c40f5d513a9009c046e9d37e31551f0134d954b496a3357fd61d03f07ffe96</code></div></div>
+      <div class="verify-kv"><div class="verify-k">RTMR0</div><div class="verify-v"><code class="verify-hex" id="ref-rtmr0">027b610ab0555482f8a3868524093bdf3cdbe2539f81dfeeb886864654cb2fe3422f7fc36d4bab6fa46683aad11d1ba7</code></div></div>
       <div class="verify-kv"><div class="verify-k">RTMR1</div><div class="verify-v"><code class="verify-hex" id="ref-rtmr1">21d36d7a206505748362d8d6621add7d1ffd286f9f0621a9186f78f4cf83d7534453349f8ba88e4855e43c083628c33a</code></div></div>
       <div class="verify-kv"><div class="verify-k">RTMR2</div><div class="verify-v"><code class="verify-hex" id="ref-rtmr2">d234c5ee806a40c0290470f72eba805ef56d002a03b671b663370d9567a4fde7e0e9b16860a12bf4c5bbafa75f5a85a6</code></div></div>
       <div class="verify-kv"><div class="verify-k">Confinement hash</div><div class="verify-v"><code class="verify-hex" id="ref-confinement-hash">c01ac14c46d0058f8e4dfedd410f307f70db977216c51ec5fd372205103648ce</code></div></div>
@@ -185,6 +256,20 @@
     <p class="verify-summary">
       dstack measures <code>app_compose.json</code> into <code>RTMR3</code> as a <code>compose-hash</code> event. The live check replays the event log to the quoted <code>RTMR3</code>, reads that <code>compose_hash</code>, and rebuilds <code>MRCONFIGID</code> from the same measured values. During rolling gateway deploys, the app authorizes two reviewed compose files on <code>main</code>: <code>docker-compose.prod.yaml</code> for the serving primary and <code>docker-compose.standby.yaml</code> for the warm standby replica (which holds no public port). To tie either hash to reviewed source, run <code>verify_app_compose.py</code> on the deployed <code>app_compose.json</code>.
     </p>
+    <h3 class="verify-subhead">Signed release list and deny list</h3>
+    <p class="verify-summary">
+      Malibu publishes every <code>compose_hash</code> it has deployed in a release list, and every hash it has withdrawn in a deny list. Each file has a detached Ed25519 signature (raw 64 bytes over the exact file bytes), made with its own key. The deny list overrides the release list. Malibu apps check both before they trust an enclave; the <a href="/verify/#agent-verify">agent prompt</a> shows how to check them yourself.
+    </p>
+    <ul class="verify-link-list">
+      <li><a href="/.well-known/malibu-enclave-releases.json"><code>malibu-enclave-releases.json</code></a> · <a href="/.well-known/malibu-enclave-releases.json.sig"><code>.sig</code></a> · key <code class="verify-hex">966402915431ac02a93f58a7ad8020b4820e293a473006412c7a06ae307a8e60</code></li>
+      <li><a href="/.well-known/malibu-enclave-denylist.json"><code>malibu-enclave-denylist.json</code></a> · <a href="/.well-known/malibu-enclave-denylist.json.sig"><code>.sig</code></a> · key <code class="verify-hex">d6a4a97b15bee4f3e7a723e5dc6f1dc757070739905325576b542f2f6140f00a</code></li>
+    </ul>
+    <h3 class="verify-subhead">What this proves beyond the router</h3>
+    <ul class="verify-steps">
+      <li><strong>The key is bound to the enclave, not the TLS connection.</strong> With RFC 9458 EHBP your client encrypts each request body to an HPKE key whose hash is in the TDX quote. The body stays encrypted through any CDN, load balancer or proxy until it reaches the enclave. An enclave that only terminates TLS loses that guarantee as soon as something else terminates TLS first.</li>
+      <li><strong>The model machine is attested too.</strong> For private replies, the <a href="#hop2">Hop 2</a> card checks the GPU host&rsquo;s own Intel TDX quote and NVIDIA NRAS GPU attestation, so the evidence covers the machine that ran the model, not only the router in front of it.</li>
+      <li><strong>The model is checked, not just the hardware.</strong> <a href="#models">KBF receipts</a> signed with Ed25519 record whether each route serves the model on its label.</li>
+    </ul>
     <h3 class="verify-subhead">Measured by the live quote</h3>
     <div class="verify-kv-grid">
       <div class="verify-kv">
@@ -369,6 +454,8 @@ go run ./cmd/macprovider-verify tee --url https://api.malibu.tech --json</code><
             <a href="/host/">Host a Mac</a>
             <a href="/network/">Network</a>
             <a href="/affiliate/">Affiliate Program</a>
+            <a href="/partners/">Partners</a>
+            <a href="/ambassadors/">Ambassadors</a>
           </div>
         </div>
         <div class="site-footer-col-group">
@@ -389,6 +476,7 @@ go run ./cmd/macprovider-verify tee --url https://api.malibu.tech --json</code><
                 <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117l11.966 15.644z"/></svg>
                 <span>@malibuonbase</span>
               </a>
+              <a href="https://malibu.tech/discord" target="_blank" rel="noopener noreferrer">Discord</a>
               <a href="https://t.me/+r3xhuwhFO-00Yjdk" target="_blank" rel="noopener noreferrer">Telegram</a>
               <a href="https://www.trustpilot.com/review/malibu.tech" target="_blank" rel="noopener noreferrer">Trustpilot</a>
               <a href="https://github.com/MalibuAI/malibu" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -416,6 +504,7 @@ go run ./cmd/macprovider-verify tee --url https://api.malibu.tech --json</code><
 
 <script type="module" src="/src/nav.js"></script>
 <script type="module" src="/src/verify-page.mjs"></script>
+<script type="module" src="/src/verify-hop2-page.mjs"></script>
 <script type="module" src="/src/verify-models.mjs"></script>
 </body>
 </html>

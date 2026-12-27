@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 
@@ -119,6 +119,16 @@ test('unlimited/index.html meets brand, funnel, and no-slop gates', () => {
   // The Baudwell comparison is held back until its claims match production.
   assert.ok(!unlHtml.includes('/vs/baudwell/'));
   assert.ok(unlHtml.includes('/SETUP.md'));
+
+  // One-prompt setup comes first; the per-tool picker sits in the manual block.
+  assert.match(unlHtml, /id="unl-quick-text" translate="no">Set me up with Malibu by following https:\/\/malibu\.tech\/SETUP\.md\. Use the model <span data-model-id>deepseek-v4\.1-flash-1214<\/span>\.</);
+  assert.ok(unlHtml.indexOf('id="unl-quick-text"') < unlHtml.indexOf('id="unl-manual"'));
+  assert.ok(unlHtml.indexOf('id="unl-manual"') < unlHtml.indexOf('id="unl-snippet"'));
+  assert.match(unlHtml, /<video id="unl-quick-player"[^>]*preload="none"/);
+  for (const file of ['one-prompt-setup.mp4', 'one-prompt-setup.webp']) {
+    assert.ok(unlHtml.includes(`/images/unlimited/${file}`));
+    assert.ok(existsSync(join(ROOT, 'public/images/unlimited', file)), `missing ${file}`);
+  }
 
   for (const tool of AGENT_TOOLS) {
     assert.ok(unlHtml.includes(`data-setup-tool="${tool.id}"`), `missing tool tab ${tool.id}`);
@@ -252,13 +262,16 @@ test('calculator makes no official-API price comparison', () => {
   assert.doesNotMatch(js, /initCalculator/);
 });
 
-test('daily-allowance FAQ states the slow lane and no overage billing, without the unit allowance', () => {
+test('daily-allowance FAQ states the slow lane and no overage billing, without retired allowance wording', () => {
   const html = read('unlimited/index.html');
   assert.doesNotMatch(html, /data-overage-rate|fall back transparently to standard PAYG/);
   assert.match(html, /There is no monthly token cap and no overage bill\. On very heavy days requests keep running in a slower lane/);
-  // The per-24h unit allowance is not published on /unlimited/ (business decision).
-  assert.doesNotMatch(html, /\b8M\b|output-equivalent|output-eq units|rolling 24/i);
-  assert.doesNotMatch(html, /100M output|15M rolling|0\.025x|00:00 UTC/);
+  // The current unit allowance is published since #506 (test/unlimited-funnel-copy.test.mjs).
+  assert.doesNotMatch(html, /output-equivalent|output-eq units/i);
+  // Only the Daily FREE Models request count resets at 00:00 UTC, never the Unlimited allowance.
+  const freeModels = /<strong>Daily FREE Models:<\/strong> 250 reqs\/day included \(resets at 00:00 UTC, never bills balance\)/;
+  assert.match(html, freeModels);
+  assert.doesNotMatch(html.replace(freeModels, ''), /100M output|15M rolling|0\.025x|00:00 UTC/);
 });
 
 // Strip elements hidden under these flags, then return the visible markup.

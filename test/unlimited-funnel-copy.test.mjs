@@ -15,22 +15,26 @@ test('/unlimited/ concurrency spec matches /plans/ and UNLIMITED_FUNNEL_CONFIG p
   assert.equal(p.fairUseUnitsPerDay, 8_000_000);
   assert.equal(p.slowLaneStartUnitsPerHour, 400_000);
   assert.equal(p.slowLaneFloorUnitsPerHour, 200_000);
-  assert.equal(p.concurrentStreamsPerSeat, 2);
+  assert.equal(p.concurrentStreamsPerSeat, 5);
 
   const start = html.indexOf('02 · concurrency');
   assert.ok(start > 0, 'missing 02 · concurrency section');
-  const snippet = html.slice(start, start + 900);
+  const snippet = html.slice(start, html.indexOf('</dd>', start));
   for (const phrase of [
     '8M weighted full-speed units',
     '1x output and reasoning',
     '0.25x uncached input',
     '0.005x cached input',
-    '400k to 200k units/hr per seat',
+    '400k to 200k units/hr',
     'Retry-After',
   ]) {
     assert.ok(snippet.includes(phrase), `unlimited/index.html missing: ${phrase}`);
     assert.ok(plansHtml.includes(phrase), `plans/index.html missing: ${phrase}`);
   }
+  // The whole phrase, so 18M or 48 hours fails.
+  assert.ok(snippet.includes('<strong>8M weighted full-speed units</strong> per rolling 24 hours per $29 seat'));
+  assert.ok(plansHtml.includes('<dd>8M weighted full-speed units per rolling 24 hours per seat (1x output and reasoning, 0.25x uncached input, 0.005x cached input)'));
+  assert.ok(snippet.includes('up to 2 in-flight requests per seat'));
   assert.ok(snippet.includes('Stack multiple seats on one account'));
   assert.equal(/[\u2014\u2013]/.test(snippet), false, 'updated section must not contain em/en dashes');
 });
@@ -48,7 +52,7 @@ test('Console seat hint clarifies seats stack on the same account and API key', 
   });
   const html = renderUnlimitedSubscriptionHtml({ sub, pendingSeats: 1 });
   assert.ok(
-    html.includes('2 streams and 8M full-speed units/24h each), stackable on this account and API key.'),
+    html.includes('5 streams and 8M full-speed units/24h each), stackable on this account and API key.'),
     `unexpected rendered seat hint in: ${html.slice(0, 600)}`,
   );
   const lineMatch = src.match(/[^\n]*stackable on this account and API key[^\n]*/);
