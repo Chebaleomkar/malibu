@@ -37,7 +37,7 @@ test('Console tier cards show the same values as /plans/', () => {
     assert.ok(html.includes(card), tier.id);
     assert.ok(plans.includes(card), tier.id);
   }
-  assert.match(html, /<h3 id="value-head" aria-live="polite">\$19 here buys \$63 of DeepSeek tokens\*<\/h3>/);
+  assert.match(html, /<h3 id="value-head" aria-live="polite">\$19 here buys \$62 of DeepSeek tokens\*<\/h3>/);
   assert.match(html, /id="value-note"[\s\S]*DeepSeek's peak price applies/);
   assert.doesNotMatch(html, /off live PAYG on/);
 });
@@ -60,7 +60,7 @@ test('a covered model without a live price is not offered', () => {
 test('signed-in status gives the same cards, and a pick survives a refresh', () => {
   const status = parseMemberTierStatus({ member: { tier: 'builder', discount_bps: 800 } }, DEFAULT_MEMBER_TIERS_CATALOG);
   const value = liveTierValue(status, rateCard);
-  assert.match(renderTierCardValueHtml(status.tiers[1], { value, windowDays: 30, modelCount: 11 }), /1\.31B/);
+  assert.match(renderTierCardValueHtml(status.tiers[1], { value, windowDays: 30, modelCount: 11 }), /2\.99B/);
   const picked = pickTierValue(value, click('model', 'z-ai/glm-5.3'));
   assert.equal(picked.model.apiId, 'z-ai/glm-5.3');
   assert.equal(liveTierValue(status, rateCard, picked).model.apiId, 'z-ai/glm-5.3');
@@ -74,7 +74,7 @@ test('a running Unlimited plan takes its own model out of the pitch', () => {
   assert.ok(!value.choices.some((m) => m.apiId === 'deepseek/deepseek-v4.1-flash-1214'));
   assert.ok(value.choices.some((m) => m.apiId === 'deepseek/deepseek-v4.1-flash-1214-uncensored'));
   // It opens on the largest value left, and still counts every covered model.
-  assert.equal(renderTierValue(value).headline, '$19 here buys $52 of Z.ai tokens*');
+  assert.equal(renderTierValue(value).headline, '$19 here buys $56 of Z.ai tokens*');
   assert.equal(value.coveredCount, 11);
   // A pick of that model made earlier does not bring it back.
   const picked = pickTierValue(liveTierValue(memberTiers, rateCard), click('model', 'deepseek/deepseek-v4.1-flash-1214'));
@@ -94,8 +94,8 @@ test('late prices fill only the value parts of the cards', () => {
   paintTierCardValues(root, { ...args, value: null });
   assert.match(nodes.get('[data-tier-card-value="builder"]').innerHTML, /8% off live PAYG on 11 models/);
   paintTierCardValues(root, { ...args, value: liveTierValue(memberTiers, rateCard) });
-  assert.match(nodes.get('[data-tier-card-value="builder"]').innerHTML, /1\.31B/);
-  assert.match(nodes.get('[data-tier-value-slot]').innerHTML, /here buys \$63/);
+  assert.match(nodes.get('[data-tier-card-value="builder"]').innerHTML, /2\.99B/);
+  assert.match(nodes.get('[data-tier-value-slot]').innerHTML, /here buys \$62/);
   assert.match(nodes.get('[data-tier-value-note-slot]').innerHTML, /peak price applies/);
   const balanceJs = readFileSync(new URL('../console/views/balance.js', import.meta.url), 'utf8');
   for (const handler of balanceJs.match(/getRateCard\(\)\s*\.then\([\s\S]*?\.catch/g)) {

@@ -28,11 +28,11 @@ const html = readFileSync(new URL('../plans/index.html', import.meta.url), 'utf8
 
 test('a Builder deposit shows its tokens and the official peak price', () => {
   const { headline, noteHtml, cards } = view('deepseek/deepseek-v4.1-flash-1214', 'agent');
-  // Ours: (0.95 * 0.002 + 0.02 * 0.099 + 0.03 * 0.395) less 8%. DeepSeek peak: 0.0477 per 1M.
-  assert.equal(headline, '$19 here buys $63 of DeepSeek tokens*');
-  assert.match(cards.builder, /<span>1\.31B<\/span>/);
-  assert.match(cards.builder, /Would cost <strong>\$63<\/strong> at DeepSeek's peak price\*/);
-  assert.match(cards.builder, /DeepSeek direct\*<\/span><span>398M</);
+  // Ours: (0.98 * 0.002 + 0.01 * 0.099 + 0.01 * 0.395) less 8%. DeepSeek peak: 0.0209 per 1M.
+  assert.equal(headline, '$19 here buys $62 of DeepSeek tokens*');
+  assert.match(cards.builder, /<span>2\.99B<\/span>/);
+  assert.match(cards.builder, /Would cost <strong>\$62<\/strong> at DeepSeek's peak price\*/);
+  assert.match(cards.builder, /DeepSeek direct\*<\/span><span>910M</);
   assert.match(noteHtml, /At other times its price is half, so the tokens you get for \$19 would cost \$31 there\./);
   assert.match(noteHtml, /member rate, which lasts 30 days after you reach a tier\. After that, credits bill at the standard rate\./);
   assert.match(noteHtml, /https:\/\/api-docs\.deepseek\.com\/quick_start\/pricing/);
@@ -54,7 +54,7 @@ test('no comparison is shown where the off-peak price is lower than ours', () =>
   assert.equal(beatsOfficialPrice(model(id), 'coding'), true);
   assert.equal(defaultWorkload(model(id)), 'coding');
   const { headline, noteHtml, cards } = view(id, 'agent');
-  assert.equal(headline, '$19 here buys 516M tokens');
+  assert.equal(headline, '$19 here buys 695M tokens');
   assert.doesNotMatch(noteHtml + cards.max, /\*|official|DeepSeek/i);
   assert.match(view(id, 'coding').noteHtml, /Compared with the regular DeepSeek V4\.1 Flash 1214/);
 });

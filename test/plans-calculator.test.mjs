@@ -344,18 +344,18 @@ test('cache-aware legacy plan math matches agent cache mixes', async () => {
 
 test('cached input bills at the lower of cached and input rate; no cached rate means no comparison', () => {
   const agent = WORKLOAD_PRESETS.agent;
-  assert.equal(agent.cachedPct, 0.95);
+  assert.equal(agent.cachedPct, 0.98);
   const flash = WHOLESALE_MODELS.find((m) => m.id === 'deepseek-v4.1-flash');
   for (const key of ['payg', 't1', 't2']) assert.equal(flash[key].cached, 0.0025);
   const t2 = blendedRatePerMillion(flash.t2, agent);
-  assert.ok(Math.abs(t2 - (0.95 * 0.0025 + 0.02 * 0.014 + 0.03 * 0.105)) < 1e-12);
+  assert.ok(Math.abs(t2 - (0.98 * 0.0025 + 0.01 * 0.014 + 0.01 * 0.105)) < 1e-12);
   assert.ok(Number.isNaN(blendedRatePerMillion(flash.boundless, agent)));
   assert.equal(blendedRatePerMillion({ in: 0.01, out: 0.1, cached: 0.05 }, agent),
-    0.95 * 0.01 + 0.02 * 0.01 + 0.03 * 0.1);
+    0.98 * 0.01 + 0.01 * 0.01 + 0.01 * 0.1);
   const res = computeTokenPower({ tierId: 'builder', workloadId: 'agent' });
   assert.equal(res.boundlessTokens, 0);
   assert.equal(res.multiplier, 0);
-  assert.equal(formatCompactTokens(res.malibuTokens), '3.27B');
+  assert.equal(formatCompactTokens(res.malibuTokens), '5.22B');
   // Non-cached presets are unchanged.
   assert.equal(formatCompactTokens(computeTokenPower({ tierId: 'builder' }).malibuTokens), '823M');
 });
