@@ -34,6 +34,8 @@ function assertMemberPair(text, rel, apiId, tierId) {
 const ROOT = process.cwd();
 const BANNED_SLOP_RE = /\b(delve|tapestry|testament|landscape|paradigm|synergy|unlock|elevate|unleash|beacon|cornerstone|revolutionize|game-changer|game-changing|cutting-edge|state-of-the-art|next-generation|bleeding-edge|seamless|seamlessly|robust|leverage|utilize|holistic|groundbreaking|transformative|supercharge|harness)\b/i;
 const STALE_TDX_RE = /live Intel TDX cutover[^\n]*pending|TDX cutover pending/i;
+// DeepSeek Harness is the official product name and docs/integrations/deepseek-harness slug.
+const scrubAllowedProductNames = (text) => String(text).replace(/deepseek[- ]harness/gi, '');
 
 const COMPETITORS = [
   { slug: 'unrestrictable', name: 'Unrestrictable' },
@@ -96,7 +98,7 @@ test('new /vs/ competitor comparison pages meet SEO, JSON-LD, vite/sitemap emiss
     assert.ok(html.includes(name), `${slug}: missing competitor name ${name}`);
     assert.doesNotMatch(html, /href="\/vs\/"\s+aria-current="page"/, `${slug}: footer /vs/ link should not carry aria-current`);
     assert.doesNotMatch(html, /[\u2014\u2013\u2018\u2019\u201C\u201D]|Wholesale Pass/i, `${slug}: contains forbidden punctuation or Wholesale Pass`);
-    assert.doesNotMatch(html, BANNED_SLOP_RE, `${slug}: contains banned AI slop`);
+    assert.doesNotMatch(scrubAllowedProductNames(html), BANNED_SLOP_RE, `${slug}: contains banned AI slop`);
     assert.doesNotMatch(html, STALE_TDX_RE, `${slug}: contains stale TDX wording`);
     assert.ok(vsIndexHtml.includes(`href="/vs/${slug}/"`), `vs/index.html missing card for ${slug}`);
     assert.ok(llmsTxt.includes(`https://malibu.tech/vs/${slug}/`), `public/llms.txt missing ${slug}`);
@@ -408,5 +410,106 @@ test('/vs/ pages, uncensored content, and the hub template use Pricing and Membe
     const text = readFileSync(join(ROOT, rel), 'utf8');
     assert.doesNotMatch(text, retiredNames, `${rel} uses retired plan naming`);
     assert.doesNotMatch(text, falseClaims, `${rel} calls tiers or plans non-expiring, or tiers an allowance`);
+  }
+});
+
+test('Phase 2 comparison cluster and /deepseek-coding-plan/ hub compile with live rates, calculator, cross-links, and sitemap-vs.xml entries', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { compileCodingPlanPage, renderCodingPlanHtml, renderComparisonPageHtml } = await import('../scripts/build-coding-plan.mjs');
+  const { COMPARISON_PAGES } = await import('../src/comparison-cluster-data.mjs');
+  const { DEEPSEEK_PEAK_HOURS_NOTE } = await import('../src/pricing-benchmarks.mjs');
+  const { findCatalogEntry } = await import('../scripts/build-model-landing.mjs');
+  const { writeSitemaps } = await import('../scripts/build-sitemaps.mjs');
+
+  const snapshot = JSON.parse(readFileSync(join(ROOT, 'src', 'data', 'live-snapshot.json'), 'utf8'));
+  const catalog = buildPricingCatalog(snapshot);
+  const vsIndexHtml = readFileSync(join(ROOT, 'vs', 'index.html'), 'utf8');
+  const llmsTxt = readFileSync(join(ROOT, 'public', 'llms.txt'), 'utf8');
+  const shell = `<!doctype html><html><head><meta name="robots" content="noindex, follow" /><meta name="description" content="shell" /><title>Shell</title><!--seo:meta--></head><body><main><!--seo:content--></main></body></html>`;
+
+  const requiredCrossLinks = [
+    '/uncensored-deepseek/',
+    '/uncensored-glm/',
+    '/uncensored-kimi/',
+    '/uncensored-qwen/',
+    'docs/integrations/claude-code',
+    'docs/integrations/codex-cli',
+    'docs/integrations/opencode',
+    'docs/integrations/cline',
+    'docs/integrations/cursor',
+    'docs/integrations/hermes',
+    'docs/integrations/deepseek-harness',
+  ];
+
+  const html = renderCodingPlanHtml({ shellHtml: shell, catalog });
+  assert.ok(html.includes('href="https://malibu.tech/deepseek-coding-plan/"'), 'missing canonical');
+  assert.ok(html.includes('id="token-mix"'), 'missing #token-mix anchor for hero CTA');
+  assert.ok(html.includes('data-token-mix-data'), 'missing token-mix calculator');
+  assert.ok(html.includes(`$${UNLIMITED_PLAN.priceUsd}/mo, ${UNLIMITED_PLAN.maxConcurrentSlots} streams`), 'description must derive UNLIMITED_PLAN');
+  assert.ok(html.includes(DEEPSEEK_PEAK_HOURS_NOTE), 'DeepSeek peak hours must come from src/pricing-benchmarks.mjs');
+  assert.ok(html.includes('"@type":"FAQPage"'), 'missing FAQPage JSON-LD');
+  assert.ok(html.includes('"@type":"BreadcrumbList"'), 'missing BreadcrumbList JSON-LD');
+  const proseHtml = html.replace(/<(?:td|span)[^>]*>—<\/(?:td|span)>/g, '');
+  assert.doesNotMatch(proseHtml, /[\u2014\u2013\u2018\u2019\u201C\u201D]|Wholesale Pass|Malibu Plans|\b(?:Starter|Builder|Pro|Max) Plan\b/, 'forbidden copy in deepseek-coding-plan');
+  assert.doesNotMatch(scrubAllowedProductNames(html), BANNED_SLOP_RE, 'banned AI slop in deepseek-coding-plan');
+  assert.ok(vsIndexHtml.includes('href="/deepseek-coding-plan/"'), 'vs/index.html missing coding plan hub card');
+  for (const href of [...COMPARISON_PAGES.map((p) => `/vs/${p.slug}/`), ...requiredCrossLinks]) {
+    assert.ok(html.includes(href), `deepseek-coding-plan missing cross-link ${href}`);
+  }
+
+  for (const page of COMPARISON_PAGES) {
+    for (const id of page.modelIds) {
+      const entry = findCatalogEntry(catalog, id);
+      assert.ok(entry, `${page.slug}: declared modelId ${id} missing from snapshot catalog`);
+      assert.equal(Boolean(entry.tee), /-tee$/i.test(id), `${page.slug}: TEE flag mismatch for ${id}`);
+    }
+    const warnings = [];
+    const pHtml = renderComparisonPageHtml({ shellHtml: shell, page, catalog, warn: (m) => warnings.push(m) });
+    assert.deepEqual(warnings, [], `${page.slug}: unexpected missing/mismatched model warnings: ${warnings.join('; ')}`);
+    assert.ok(pHtml.includes(`href="https://malibu.tech/vs/${page.slug}/"`), `${page.slug} missing canonical`);
+    assert.ok(pHtml.includes(page.competitor), `${page.slug} missing competitor name`);
+    assert.ok(pHtml.includes('Checked December 27, 2026'), `${page.slug} missing checked date`);
+    assert.ok(pHtml.includes('"@type":"FAQPage"'), `${page.slug} missing FAQPage JSON-LD`);
+    assert.ok(vsIndexHtml.includes(`href="/vs/${page.slug}/"`), `vs/index.html missing card for ${page.slug}`);
+    assert.ok(llmsTxt.includes(`https://malibu.tech/vs/${page.slug}/`), `llms.txt missing ${page.slug}`);
+    assert.doesNotMatch(pHtml.replace(/<(?:td|span)[^>]*>—<\/(?:td|span)>/g, ''), /[\u2014\u2013\u2018\u2019\u201C\u201D]|Wholesale Pass|Malibu Plans|\b(?:Starter|Builder|Pro|Max) Plan\b/, `${page.slug} forbidden copy`);
+    assert.doesNotMatch(scrubAllowedProductNames(pHtml), BANNED_SLOP_RE, `${page.slug} banned AI slop`);
+    for (const href of ['/deepseek-coding-plan/', ...requiredCrossLinks]) {
+      assert.ok(pHtml.includes(href), `${page.slug} missing cross-link ${href}`);
+    }
+  }
+  const freeShort = `${FREE_DAILY_TOKENS / 1_000_000}M`;
+  assert.ok(vsIndexHtml.includes(`$${UNLIMITED_PLAN.priceUsd}/mo, ${UNLIMITED_PLAN.maxConcurrentSlots} concurrent streams`), 'vs/index.html OpenCode Go card must match UNLIMITED_PLAN');
+  assert.ok(vsIndexHtml.includes(`${freeShort} free GLM tokens/day`), 'vs/index.html GLM card must match FREE_DAILY_TOKENS');
+  assert.ok(llmsTxt.includes(`$${UNLIMITED_PLAN.priceUsd}/mo, ${UNLIMITED_PLAN.maxConcurrentSlots} streams`), 'llms.txt OpenCode Go line must match UNLIMITED_PLAN');
+  assert.ok(llmsTxt.includes(`${freeShort} free tokens/day on GLM 5.3 Flash Uncensored`), 'llms.txt GLM line must match FREE_DAILY_TOKENS');
+
+  const routerplusPage = COMPARISON_PAGES.find((p) => p.slug === 'routerplus-pass');
+  const teeModel = catalog.find((m) => m.id === 'deepseek-v4.1-flash-1214-uncensored-tee');
+  const baseModel = catalog.find((m) => m.id === 'deepseek-v4.1-flash-1214-uncensored');
+  assert.ok(teeModel && baseModel, 'snapshot must include both TEE and non-TEE DeepSeek 1214 Uncensored');
+  const routerplusHtml = renderComparisonPageHtml({ shellHtml: shell, page: routerplusPage, catalog, warn: null });
+  assert.ok(routerplusHtml.includes(teeModel.price.prompt), 'TEE row must show TEE price');
+  assert.ok(routerplusHtml.includes('TEE (EHBP required)'), 'TEE row must be labeled TEE');
+  const missingWarnings = [];
+  const withoutTee = renderComparisonPageHtml({
+    shellHtml: shell,
+    page: routerplusPage,
+    catalog: catalog.filter((m) => m.id !== 'deepseek-v4.1-flash-1214-uncensored-tee'),
+    warn: (m) => missingWarnings.push(m),
+  });
+  assert.doesNotMatch(withoutTee, /TEE \(EHBP required\)/, 'missing TEE entry must drop the TEE row rather than substituting non-TEE');
+  assert.ok(missingWarnings.some((w) => w.includes('deepseek-v4.1-flash-1214-uncensored-tee')), 'missing TEE entry must emit a warning');
+
+  const dist = mkdtempSync(join(tmpdir(), 'malibu-cp-'));
+  try {
+    const routes = compileCodingPlanPage({ distDir: dist, catalog, shellHtml: shell });
+    assert.deepEqual(routes, ['/deepseek-coding-plan/', ...COMPARISON_PAGES.map((p) => `/vs/${p.slug}/`)]);
+    const { sets } = writeSitemaps({ distDir: dist, postsDir: null, contentDir: null });
+    const locs = sets['sitemap-vs.xml'].map((e) => e.loc);
+    for (const route of routes) assert.ok(locs.includes(`https://malibu.tech${route}`), `sitemap-vs.xml missing ${route}`);
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
   }
 });
