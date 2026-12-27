@@ -42,12 +42,15 @@ import {
   displayFlopMinerName,
   filterFlopDirectoryMiners,
   formatAggregateCapacity,
-  formatGflops,
+  formatFlopTokens,
   formatGn,
   formatPct,
+  formatTflopsClean,
   normalizeFlopCatalogSnapshot,
   normalizeFlopPayload,
   requestFlopChallenge,
+  resolveFlopEstimatedTokens,
+  resolveNetworkInitialView,
   shortenSs58,
   signWithInjectedWeb3,
   sortFlopDirectoryMiners,
@@ -1261,7 +1264,7 @@ let selectedModelFilter = 'all';
 let selectedGenesisWindow = 'weekly';
 let genesisSearchQuery = '';
 let cachedModelOptionsKey = '';
-let flopDirSort = 'settled_gn';
+let flopDirSort = 'tokens';
 let flopDirFilter = 'all';
 let flopDirModel = 'all';
 let flopDirQuery = '';
@@ -1463,15 +1466,20 @@ function paintFlopCoverage(flopView, genesisView) {
   }
 
   if (genesisEls.covGn) {
-    genesisEls.covGn.textContent = stats ? formatGn(stats.totalSettledGn) : '—';
+    genesisEls.covGn.textContent = stats ? formatFlopTokens(stats.totalEstimatedTokens) : '—';
+    if (stats && stats.totalSettledGn > 0) {
+      genesisEls.covGn.setAttribute('title', `Derived from ${formatGn(stats.totalSettledGn)} verified on-chain`);
+    } else {
+      genesisEls.covGn.removeAttribute('title');
+    }
   }
   if (genesisEls.covGnNote) {
     genesisEls.covGnNote.textContent = stats && stats.totalSessions > 0
-      ? `${formatCompactCount(stats.totalSessions)} settled sessions`
-      : 'Verified on-chain G_n';
+      ? `${formatCompactCount(stats.totalSessions)} verified jobs`
+      : 'Verified jobs';
   }
   if (genesisEls.covCapacity) {
-    genesisEls.covCapacity.textContent = stats ? formatAggregateCapacity(stats.totalCapGflops) : '—';
+    genesisEls.covCapacity.textContent = stats ? formatTflopsClean(stats.totalCapGflops) : '—';
   }
 
   if (genesisEls.covActive) genesisEls.covActive.textContent = nfmt(cov.activeBridgeCount);
@@ -2101,9 +2109,10 @@ function paintGenesisLeaderboard(view) {
         const dirMatches = filterFlopDirectoryMiners(dirMiners, { query: q });
         if (dirMatches.length > 0) {
           const hit = dirMatches[0];
+          const hitTok = resolveFlopEstimatedTokens(hit);
           const hitMetrics = [
-            hit.settledGn > 0 ? formatGn(hit.settledGn) : '',
-            hit.capGflops > 0 ? formatGflops(hit.capGflops) : '',
+            hitTok > 0 ? formatFlopTokens(hitTok) : '',
+            hit.capGflops > 0 ? formatTflopsClean(hit.capGflops) : '',
           ].filter(Boolean).join(' · ');
           const claimBtn = hit.claimStatus !== 'claimed' && hit.ss58Address
             ? `<button type="button" class="net-row-claim-btn" data-flop-claim-addr="${escHtml(hit.ss58Address)}" data-flop-claim-rank="${escHtml(hit.rank || 1)}">Claim for 5× pts →</button>`
@@ -2460,20 +2469,20 @@ function paintFlopDirHighlights(miners) {
   const hl = buildFlopDirectoryHighlights(miners);
   const cards = [
     {
-      title: 'Highest Settled G_n',
-      kicker: 'On-chain',
-      items: hl.topSettledGn,
-      metricFn: (m) => formatGn(m.settledGn),
+      title: 'Most Tokens Served',
+      kicker: 'Tokens',
+      items: hl.topTokens,
+      metricFn: (m) => formatFlopTokens(resolveFlopEstimatedTokens(m)),
     },
     {
-      title: 'Fastest Calibrated Rigs',
+      title: 'Fastest GPU Rigs',
       kicker: 'TFLOPS',
       items: hl.fastestRigs,
-      metricFn: (m) => formatGflops(m.capGflops),
+      metricFn: (m) => formatTflopsClean(m.capGflops),
     },
     {
-      title: 'Most Settled Sessions',
-      kicker: 'Sessions',
+      title: 'Most Verified Jobs',
+      kicker: 'Jobs',
       items: hl.topSessions,
       metricFn: (m) => `${formatCompactCount(m.settledCount)}`,
     },
@@ -2523,17 +2532,52 @@ function flopStatusPillHtml(m) {
   return html;
 }
 
+function splitFlopMetric(formatted) {
+  const str = String(formatted || '').trim();
+  if (!str || str === '—') return { value: '—', unit: '' };
+  const idx = str.indexOf(' ');
+  if (idx === -1) return { value: str, unit: '' };
+  return { value: str.slice(0, idx), unit: str.slice(idx + 1) };
+}
+
 function flopPrimaryMetricDisplay(m) {
+  const tok = resolveFlopEstimatedTokens(m);
+  const tflops = m.capGflops > 0 ? formatTflopsClean(m.capGflops) : '';
+  const tokStr = tok > 0 ? formatFlopTokens(tok) : '';
+  const uptimeStr = m.ready24h > 0 ? `${formatPct(m.ready24h)} uptime` : '';
+  const derivedTitle = m.settledGn > 0 ? `Derived from ${formatGn(m.settledGn)} verified on-chain` : '';
+
   if (flopDirSort === 'capacity') {
-    return { value: formatGflops(m.capGflops), unit: '', sub: m.settledGn > 0 ? formatGn(m.settledGn) : '' };
+    const { value, unit } = splitFlopMetric(formatTflopsClean(m.capGflops));
+    return {
+      value,
+      unit,
+      title: '',
+      subMetrics: [tokStr, uptimeStr].filter(Boolean),
+    };
   }
   if (flopDirSort === 'sessions') {
-    return { value: m.settledCount > 0 ? formatCompactCount(m.settledCount) : '—', unit: m.settledCount > 0 ? 'sessions' : '', sub: m.settledGn > 0 ? formatGn(m.settledGn) : '' };
+    return {
+      value: m.settledCount > 0 ? formatCompactCount(m.settledCount) : '—',
+      unit: m.settledCount > 0 ? 'jobs' : '',
+      title: '',
+      subMetrics: [tflops, uptimeStr].filter(Boolean),
+    };
   }
   if (flopDirSort === 'uptime') {
-    return { value: m.ready24h > 0 ? formatPct(m.ready24h) : '—', unit: m.ready24h > 0 ? 'ready' : '', sub: m.settleRate > 0 ? `${formatPct(m.settleRate)} settle` : '' };
+    return {
+      value: m.ready24h > 0 ? formatPct(m.ready24h) : '—',
+      unit: m.ready24h > 0 ? 'uptime' : '',
+      title: '',
+      subMetrics: [tflops, tokStr].filter(Boolean),
+    };
   }
-  return { value: formatGn(m.settledGn), unit: '', sub: m.capGflops > 0 ? formatGflops(m.capGflops) : '' };
+  return {
+    value: tok > 0 ? formatFlopTokens(tok, { unit: '' }) : '—',
+    unit: tok > 0 ? 'tokens' : '',
+    title: derivedTitle,
+    subMetrics: [tflops, uptimeStr].filter(Boolean),
+  };
 }
 
 function renderFlopDirRowHtml(m, rank, isMatched = false) {
@@ -2555,20 +2599,21 @@ function renderFlopDirRowHtml(m, rank, isMatched = false) {
 
   const cleanModel = cleanModelLabel(m.model) || m.model || 'Unknown model';
   const rigParts = [
-    m.capGflops > 0 ? formatGflops(m.capGflops) : '',
-    m.totalStakeFlop > 0 ? `${formatCompactCount(m.totalStakeFlop)} FLOP staked` : '',
+    m.capGflops > 0 ? formatTflopsClean(m.capGflops) : '',
+    m.estimatedVramGb > 0 ? `~${m.estimatedVramGb} GB` : '',
   ].filter(Boolean);
+  const rigTitle = m.estimatedVramGb > 0 ? ' title="Estimated VRAM from model and calibrated speed"' : '';
 
-  const relTop = m.ready24h > 0 ? `${formatPct(m.ready24h)} ready` : '—';
+  const relTop = m.ready24h > 0 ? `${formatPct(m.ready24h)} 24h` : '—';
   const relSubParts = [];
   if (m.settleRate > 0) relSubParts.push(`${formatPct(m.settleRate)} settle`);
   if (m.latencyMs > 0) relSubParts.push(`${nfmt(m.latencyMs)} ms`);
 
-  const estTok = m.estimatedTokens > 0 ? m.estimatedTokens : estimateFlopTokens(m.settledGn, m.model, m.gflopsPerToken);
-  const computeTitle = estTok > 0
-    ? ` title="Est. ~${formatCompactCount(estTok)} tokens from on-chain G_n"`
+  const estTok = resolveFlopEstimatedTokens(m);
+  const computeTitle = m.settledGn > 0
+    ? ` title="Derived from ${escHtml(formatGn(m.settledGn))} verified on-chain"`
     : '';
-  const sessionsSub = m.settledCount > 0 ? `${nfmt(m.settledCount)} sessions` : (m.live7d > 0 ? `${formatPct(m.live7d)} 7d live` : '—');
+  const jobsSub = m.settledCount > 0 ? `${nfmt(m.settledCount)} jobs` : (m.live7d > 0 ? `${formatPct(m.live7d)} 7d live` : '—');
 
   const claimBtn = m.claimStatus !== 'claimed' && m.ss58Address
     ? `<button type="button" class="net-row-claim-btn" data-flop-claim-addr="${escHtml(m.ss58Address)}" data-flop-claim-rank="${escHtml(rank)}">Claim</button>`
@@ -2594,7 +2639,7 @@ function renderFlopDirRowHtml(m, rank, isMatched = false) {
         <span class="net-hw-dot is-flop" aria-hidden="true" title="FLOP GPU"></span>
         <span title="${escHtml(m.model)}">${escHtml(cleanModel)}</span>
       </div>
-      ${rigParts.length ? `<div class="net-genesis-meta-sub">${escHtml(rigParts.join(' · '))}</div>` : ''}
+      ${rigParts.length ? `<div class="net-genesis-meta-sub"${rigTitle}>${escHtml(rigParts.join(' · '))}</div>` : ''}
     </td>
     <td>
       <div class="net-mono">${escHtml(relTop)}</div>
@@ -2602,8 +2647,8 @@ function renderFlopDirRowHtml(m, rank, isMatched = false) {
     </td>
     <td class="num">
       <div class="net-genesis-pts-col">
-        <div class="net-genesis-pts"${computeTitle}>${escHtml(formatGn(m.settledGn))}</div>
-        <div class="net-genesis-meta-sub">${escHtml(sessionsSub)}</div>
+        <div class="net-genesis-pts"${computeTitle}>${escHtml(formatFlopTokens(estTok))}</div>
+        <div class="net-genesis-meta-sub">${escHtml(jobsSub)}</div>
         ${claimBtn}
       </div>
     </td>
@@ -2655,10 +2700,11 @@ function paintFlopDirectory(flopView) {
         const hit = allSorted[globalIdx];
         matchedAddr = hit.ss58Address || hit.handle;
         const rank = globalIdx + 1;
+        const hitTok = resolveFlopEstimatedTokens(hit);
         const metrics = [
-          hit.settledGn > 0 ? formatGn(hit.settledGn) : '',
-          hit.capGflops > 0 ? formatGflops(hit.capGflops) : '',
-          hit.settledCount > 0 ? `${nfmt(hit.settledCount)} sessions` : '',
+          hitTok > 0 ? formatFlopTokens(hitTok) : '',
+          hit.capGflops > 0 ? formatTflopsClean(hit.capGflops) : '',
+          hit.settledCount > 0 ? `${nfmt(hit.settledCount)} jobs` : '',
         ].filter(Boolean).join(' · ');
         const claimAction = hit.claimStatus !== 'claimed' && hit.ss58Address
           ? `<button type="button" class="net-row-claim-btn" data-flop-claim-addr="${escHtml(hit.ss58Address)}" data-flop-claim-rank="${escHtml(rank)}">Claim 5× pts →</button>`
@@ -2678,11 +2724,10 @@ function paintFlopDirectory(flopView) {
         const rank = i + 1;
         const primary = flopPrimaryMetricDisplay(m);
         const dotClass = m.online !== false ? 'is-online' : 'is-offline';
-        const hwLine = [cleanModelLabel(m.model) || m.model, m.capGflops > 0 ? formatGflops(m.capGflops) : ''].filter(Boolean).join(' · ');
-        const subMetrics = [
-          primary.sub,
-          m.ready24h > 0 ? `${formatPct(m.ready24h)} ready` : '',
-        ].filter(Boolean);
+        const hwLine = [cleanModelLabel(m.model) || m.model, m.estimatedVramGb > 0 ? `~${m.estimatedVramGb} GB` : ''].filter(Boolean).join(' · ');
+        const hwTitle = m.estimatedVramGb > 0 ? ' title="Estimated VRAM from model and calibrated speed"' : '';
+        const subMetrics = primary.subMetrics || [];
+        const scoreTitle = primary.title ? ` title="${escHtml(primary.title)}"` : '';
         const actionHtml = m.claimStatus !== 'claimed' && m.ss58Address
           ? `<button type="button" class="net-row-claim-btn" data-flop-claim-addr="${escHtml(m.ss58Address)}" data-flop-claim-rank="${escHtml(rank)}">Claim →</button>`
           : `<a href="${escHtml(buildFlopShareToXUrl(m, rank))}" target="_blank" rel="noopener noreferrer" class="net-podium-share">Share ↗</a>`;
@@ -2699,10 +2744,10 @@ function paintFlopDirectory(flopView) {
               ${renderXHandleLinkHtml(m.xHandle)}
               ${flopStatusPillHtml(m)}
             </div>
-            <div class="net-podium-hw">${escHtml(hwLine || 'FLOP GPU')}</div>
+            <div class="net-podium-hw"${hwTitle}>${escHtml(hwLine || 'FLOP GPU')}</div>
           </div>
           <div class="net-podium-score-block">
-            <div class="net-podium-pts">${escHtml(primary.value)}${primary.unit ? ` <span>${escHtml(primary.unit)}</span>` : ''}</div>
+            <div class="net-podium-pts"${scoreTitle}>${escHtml(primary.value)}${primary.unit ? ` <span>${escHtml(primary.unit)}</span>` : ''}</div>
             ${subMetrics.length ? `<div class="net-podium-submetrics">${escHtml(subMetrics.join(' · '))}</div>` : ''}
           </div>
           <div class="net-podium-foot">
@@ -2773,7 +2818,7 @@ function bindFlopDirectoryControls() {
 
   for (const btn of flopDirEls.sortBtns) {
     btn.addEventListener('click', () => {
-      flopDirSort = btn.dataset.flopDirSort || 'settled_gn';
+      flopDirSort = btn.dataset.flopDirSort || 'tokens';
       flopDirPage = 1;
       for (const b of flopDirEls.sortBtns) {
         b.setAttribute('aria-pressed', String(b === btn));
@@ -3510,11 +3555,11 @@ function bindNetViewTabs() {
     void import('./verify-models.mjs').catch(() => {});
     void import('./verify-hop2-page.mjs').catch(() => {});
   };
-  const normalizeView = (v) => (v === 'stats' || v === 'verify' || v === 'flop' ? v : 'leaderboard');
+  const normalizeView = (v) => (v === 'stats' || v === 'verify' || v === 'leaderboard' || v === 'flop' ? v : 'flop');
   const setView = (viewName, { updateUrl = true } = {}) => {
     const active = normalizeView(viewName);
     for (const tab of genesisEls.viewTabs) {
-      tab.setAttribute('aria-selected', String(tab.dataset.netViewTab === active));
+      tab.setAttribute('aria-selected', String(!tab.hidden && tab.dataset.netViewTab === active));
     }
     for (const panel of genesisEls.viewPanels) {
       panel.hidden = panel.dataset.netViewPanel !== active;
@@ -3523,31 +3568,43 @@ function bindNetViewTabs() {
     if (active === 'flop' && latestFlopView) paintFlopDirectory(latestFlopView);
     if (updateUrl && typeof history !== 'undefined' && history.replaceState) {
       const url = new URL(window.location.href);
-      if (active === 'stats' || active === 'verify' || active === 'flop') url.searchParams.set('tab', active);
+      if (active === 'stats' || active === 'verify' || active === 'leaderboard') url.searchParams.set('tab', active);
       else url.searchParams.delete('tab');
+      const currentHash = url.hash.toLowerCase();
+      const tabHashes = ['#stats', '#verify', '#flop-directory', '#flop', '#genesis-leaderboard', '#join-genesis'];
+      const keepSprintHash = active === 'leaderboard' && (currentHash === '#genesis-leaderboard' || currentHash === '#join-genesis');
+      if (tabHashes.includes(currentHash) && !keepSprintHash) url.hash = '';
       history.replaceState(null, '', url.toString());
     }
   };
 
-  const params = new URLSearchParams(window.location.search);
-  const tabParam = params.get('tab');
-  const initial = (tabParam === 'stats' || window.location.hash === '#stats')
-    ? 'stats'
-    : (tabParam === 'verify' || window.location.hash === '#verify')
-      ? 'verify'
-      : (tabParam === 'flop' || window.location.hash === '#flop-directory' || window.location.hash === '#flop')
-        ? 'flop'
-        : 'leaderboard';
-  setView(initial, { updateUrl: false });
+  const resolveInitialView = () => resolveNetworkInitialView(window.location.search, window.location.hash);
+  const scrollToHashIfSprint = () => {
+    const h = window.location.hash;
+    if (h === '#join-genesis' || h === '#genesis-leaderboard') {
+      const target = document.getElementById(h.slice(1));
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+    }
+  };
+  setView(resolveInitialView(), { updateUrl: false });
+  scrollToHashIfSprint();
+
+  window.addEventListener('hashchange', () => {
+    const next = resolveInitialView();
+    setView(next, { updateUrl: false });
+    if (next === 'leaderboard') scrollToHashIfSprint();
+  });
 
   for (const tab of genesisEls.viewTabs) {
-    tab.addEventListener('click', () => setView(tab.dataset.netViewTab || 'leaderboard'));
+    tab.addEventListener('click', () => setView(tab.dataset.netViewTab || 'flop'));
   }
 
   document.addEventListener('click', (ev) => {
     const switchBtn = ev.target?.closest ? ev.target.closest('[data-switch-net-tab]') : null;
     if (switchBtn) {
-      const targetTab = switchBtn.dataset.switchNetTab || 'leaderboard';
+      const targetTab = switchBtn.dataset.switchNetTab || 'flop';
       const jumpQuery = switchBtn.dataset.flopJumpQuery;
       if (targetTab === 'flop' && jumpQuery !== undefined) {
         flopDirQuery = jumpQuery;
@@ -3565,13 +3622,13 @@ function bindNetViewTabs() {
     if (!link) return;
     const hash = link.getAttribute('href');
     if (hash === '#genesis-leaderboard' || hash === '#join-genesis') {
-      setView('leaderboard');
+      setView('leaderboard', { updateUrl: false });
     } else if (hash === '#flop-directory' || hash === '#flop') {
-      setView('flop');
+      setView('flop', { updateUrl: false });
     } else if (hash === '#stats') {
-      setView('stats');
+      setView('stats', { updateUrl: false });
     } else if (hash === '#verify') {
-      setView('verify');
+      setView('verify', { updateUrl: false });
     }
   });
 }
