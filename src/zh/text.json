@@ -807,5 +807,15 @@
   "DeepSeek Uncensored": "DeepSeek 无审查版",
   "GLM Uncensored": "GLM 无审查版",
   "Kimi Uncensored": "Kimi 无审查版",
-  "Qwen Uncensored": "Qwen 无审查版"
+  "Qwen Uncensored": "Qwen 无审查版",
+  "NVIDIA TEE attested. EHBP required: use npx @malibu-ai/sdk proxy, @malibu-ai/sdk, or the Malibu iOS App. Plain HTTPS returns {0} ehbp_required.": "已通过 NVIDIA TEE 证明。需要 EHBP：请使用 npx @malibu-ai/sdk proxy、@malibu-ai/sdk 或 Malibu iOS 应用。普通 HTTPS 会返回 {0} ehbp_required。",
+  "Requires an RFC {0} EHBP client (npx @malibu-ai/sdk proxy, @malibu-ai/sdk, or the Malibu iOS App). Plain HTTPS returns {1} ehbp_required.": "需要符合 RFC {0} 的 EHBP 客户端（npx @malibu-ai/sdk proxy、@malibu-ai/sdk 或 Malibu iOS 应用）。普通 HTTPS 会返回 {1} ehbp_required。",
+  "EHBP required": "需要 EHBP",
+  "From ${0} / s": "${0} / 秒起",
+  "Free {0}M/day": "每天免费 {0}M",
+  "pay-as-you-go": "按量付费",
+  "~{0}M/mo pace · {1}M req": "约 {0}M/月 · {1}M 次请求",
+  "~{0}B/mo pace · {1}M req": "约 {0}B/月 · {1}M 次请求",
+  "~{0}T/mo pace · {1}M req": "约 {0}T/月 · {1}M 次请求",
+  "[0] with promo [1] (checked at checkout). Cancel in {0} click anytime.": "[0]，使用优惠码 [1]（结账时验证）。随时可点击 {0} 次取消。"
 }
