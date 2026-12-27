@@ -29,6 +29,11 @@ const MESSAGES = {
       + 'the sign-in. Revoke Malibu under GitHub Settings > Applications, then try again. Malibu only needs to '
       + 'read your GitHub profile.',
   },
+  account_blocked: {
+    title: 'You cannot sign in to this account',
+    message: 'It is blocked or was deleted. No key was created. '
+      + 'If you think this is a mistake, write to team@malibu.tech.',
+  },
   account_create_failed: { title: 'Sign-in failed', message: TRY_AGAIN_SOON },
   account_lookup_failed: { title: 'Sign-in failed', message: TRY_AGAIN_SOON },
   identity_create_failed: { title: 'Sign-in failed', message: TRY_AGAIN_SOON },
