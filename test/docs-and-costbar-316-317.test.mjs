@@ -19,6 +19,7 @@ const TOOL_INTEGRATION_PAGES = [
   'docs/integrations/claude-code.mdx',
   'docs/integrations/codex-cli.mdx',
   'docs/integrations/cursor.mdx',
+  'docs/integrations/deepseek-harness.mdx',
   'docs/integrations/hermes.mdx',
   'docs/integrations/cline.mdx',
   'docs/integrations/kilo-code.mdx',
@@ -45,7 +46,7 @@ test('Claude Code and Codex docs show the setup video, and its files ship with t
   }
 });
 
-test('#316 dedicated integration docs cover all 15 tools, docs.json nav, Cursor anthropic/ note, and hero SETUP.md button', () => {
+test('#316 dedicated integration docs cover every listed tool, docs.json nav, Cursor anthropic/ note, and hero SETUP.md button', () => {
   const docsJson = JSON.parse(readFileSync(resolve(ROOT, 'docs/docs.json'), 'utf8'));
   const allNavPages = new Set(
     (docsJson.navigation?.groups || []).flatMap((g) => g.pages || []),

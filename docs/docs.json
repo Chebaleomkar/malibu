@@ -98,6 +98,7 @@
           "integrations/claude-code",
           "integrations/codex-cli",
           "integrations/cursor",
+          "integrations/deepseek-harness",
           "integrations/hermes",
           "integrations/cline",
           "integrations/kilo-code",
