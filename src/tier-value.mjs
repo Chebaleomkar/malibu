@@ -133,7 +133,7 @@ function officialValue(model, workloadId, tierId, tiers, priceKey = 'price') {
   return (res.memberTokens / 1e6) * blendedRatePerMillion(rates, res.workload);
 }
 
-/** The workload a model opens on: the larger saving, or coding agent when they are within $1. */
+/** The workload shown first for a model, before any click: the larger saving, or coding agent when they are within $1. */
 export function defaultWorkload(model, tiers = MEMBER_TIERS) {
   const [agent, chat] = VALUE_WORKLOADS.map((w) => (beatsOfficialPrice(model, w.id, tiers)
     ? officialValue(model, w.id, 'builder', tiers)
@@ -251,12 +251,12 @@ export function topupValue({ model, workloadId, tiers, windowDays }, amountUsd, 
   };
 }
 
-/** The state after a click on a model or workload button, or null for any other click. */
+/** The state after a click on a model or workload button, or null for any other click. A model click keeps the workload. */
 export function pickTierValue(state, target) {
   if (!state) return null;
   const modelId = target.closest('[data-value-model]')?.dataset.valueModel;
   const model = state.choices.find((m) => m.apiId === modelId);
-  if (model) return { ...state, model, workloadId: defaultWorkload(model, state.tiers), picked: true };
+  if (model) return { ...state, model, picked: true };
   const workloadId = target.closest('[data-value-workload]')?.dataset.valueWorkload;
   return workloadId ? { ...state, workloadId, picked: true } : null;
 }

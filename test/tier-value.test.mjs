@@ -13,6 +13,7 @@ import {
   beatsOfficialPrice,
   buildTierValue,
   defaultWorkload,
+  pickTierValue,
   refreshTierValue,
   renderTierValue,
   renderValueModelButtonsHtml,
@@ -120,6 +121,20 @@ test('live data keeps what the visitor picked and otherwise reopens on the defau
   const without = buildTierValue(priced.filter((m) => m.apiId !== 'gpt-6-astra'));
   assert.equal(refreshTierValue(picked, without), without);
   assert.equal(refreshTierValue(start, without), without);
+});
+
+test('a model click keeps the workload the visitor sees', () => {
+  const click = (key, value) => ({ closest: (selector) => (selector === `[data-value-${key}]`
+    ? { dataset: { [key === 'model' ? 'valueModel' : 'valueWorkload']: value } } : null) });
+  let state = buildTierValue(priced);
+  for (const workloadId of ['agent', 'coding']) {
+    state = pickTierValue(state, click('workload', workloadId));
+    for (const { apiId } of state.choices) {
+      state = pickTierValue(state, click('model', apiId));
+      assert.equal(state.model.apiId, apiId);
+      assert.equal(state.workloadId, workloadId, apiId);
+    }
+  }
 });
 
 test('with no model below the official price, the cards show plain token counts', () => {
