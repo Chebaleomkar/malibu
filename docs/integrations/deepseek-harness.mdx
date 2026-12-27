@@ -1,0 +1,90 @@
+---
+title: Using Malibu with DeepSeek Harness
+description: Add Malibu as a custom provider in DeepSeek Harness (dsh) to run DeepSeek V4.1 Flash 1214 on the Unlimited Plan or pay as you go.
+icon: terminal
+---
+
+DeepSeek Harness (`dsh`) connects to Malibu as a custom provider over `https://api.malibu.tech/v1`. No plugin is needed. This guide uses `deepseek-v4.1-flash-1214`, which needs the [Unlimited Plan](https://malibu.tech/unlimited/) or a [balance](https://malibu.tech/console/balance/).
+
+<Note>DeepSeek Harness is in preview and its settings can change between versions. These steps were checked on `0.3.0-rc.5`, which needs Node.js 24.22.3 or later in the 24 line, or 26.13.1 or later.</Note>
+
+## Set up in the web UI
+
+1. Start DeepSeek Harness:
+
+```bash theme={null}
+npx @deepseek-ai/dsh web
+```
+
+2. If it asks you to sign in to DeepSeek, close that window. You do not need a DeepSeek account to use Malibu.
+3. Open **More** -> **Settings** -> **Models** -> **Add model provider**, then choose **Custom model API**.
+4. Fill in the form:
+
+| Field | Value |
+|---|---|
+| Provider ID | `malibu` |
+| Display name | `Malibu` |
+| API protocol | `OpenAI Chat Completions` |
+| Base URL | `https://api.malibu.tech/v1` |
+| API key | Your `mp_*` key from [Console API Keys](https://malibu.tech/console/keys/) |
+
+5. Select **Fetch available models**, then **Deselect all**. Tick `deepseek-v4.1-flash-1214` and any other models you want, then select **Update list**. The context window and output limit are filled in for you.
+6. Select **Create provider**, then pick the model under **Select model** in the message box.
+
+## Set up in a config file
+
+Use this instead of the form if you also want reasoning levels and image input. Add it to `~/.dsh/profiles/web/cordis.patch.yml`. If the file only contains `[]`, replace that line. If it already has an `llm-pi-ai` entry, add `malibu` under its `providers`.
+
+```yaml theme={null}
+- id: llm-pi-ai
+  config:
+    providers:
+      malibu:
+        displayName: Malibu
+        apiKeyEnv: MALIBU_API_KEY
+        api: openai-completions
+        baseURL: https://api.malibu.tech/v1
+        models:
+          - id: deepseek-v4.1-flash-1214
+            name: DeepSeek V4.1 Flash 1214
+            contextWindow: 1048576
+            maxTokens: 131072
+            input: [text, image]
+            reasoningEfforts:
+              off: none
+              low: low
+              medium: medium
+              high: high
+              max: max
+- id: agent-default-model
+  config:
+    provider: malibu
+    model: deepseek-v4.1-flash-1214
+    reasoningEffort: high
+```
+
+Without `reasoningEffort`, new sessions start with reasoning off. You can change the level next to the model name.
+
+Export your key in the same terminal, then start it:
+
+```bash theme={null}
+export MALIBU_API_KEY="mp_your_api_key_here"
+npx @deepseek-ai/dsh web
+```
+
+## Run one task from the terminal
+
+The `headless` profile has its own config, so put the same YAML in `~/.dsh/profiles/headless/cordis.patch.yml`. It reads the key from `MALIBU_API_KEY`, not from the web UI.
+
+```bash theme={null}
+npx @deepseek-ai/dsh headless "Reply with exactly: MALIBU OK"
+```
+
+## Models and troubleshooting
+
+- `deepseek-v4.1-flash-1214`: covered by the [Unlimited Plan](https://malibu.tech/unlimited/), or pay as you go. See live rates on [malibu.tech/models](https://malibu.tech/models/).
+- `glm-5.3-flash-uncensored`: 1M free tokens/day (eligible accounts).
+- `deepseek-v4.1-flash-1214-uncensored-tee`: Intel TDX route. It needs the local proxy, so add a second provider with the base URL `http://127.0.0.1:8473/v1`. See [CLI: `malibu-proxy`](/cli/malibu-proxy).
+- **`402 insufficient_balance`:** the key works, but the account has no Unlimited Plan or balance for that model.
+- **`429 account_concurrency_exceeded`:** too many requests are running at once. DeepSeek Harness sends a second small request to name each new session, so accounts limited to one request at a time can hit this on the first message. Send it again, and run fewer sessions or agents in parallel.
+- **Web search:** the built-in search uses DeepSeek's own service and a separate DeepSeek key. Malibu does not provide it.
