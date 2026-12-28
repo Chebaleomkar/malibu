@@ -73,9 +73,12 @@ export async function* streamTurn({
   onToolDelta,
 }) {
   let content = '';
+  let reasoning = '';
   let usage = null;
   let meta = {};
   let finishReason = '';
+  let effectiveMaxTokens = maxTokens;
+  let isDemo = false;
   let lastToolCalls = [];
 
   for await (const event of chatStream({
@@ -94,6 +97,9 @@ export async function* streamTurn({
       lastToolCalls = event.toolCalls || [];
       onToolDelta?.(lastToolCalls);
       yield event;
+    } else if (event.type === 'reasoning') {
+      reasoning += event.text;
+      yield event;
     } else if (event.type === 'delta') {
       content += event.text;
       yield event;
@@ -101,13 +107,18 @@ export async function* streamTurn({
       usage = event.usage;
       meta = event.meta || {};
       finishReason = event.finishReason || '';
+      effectiveMaxTokens = event.maxTokens ?? effectiveMaxTokens;
+      isDemo = Boolean(event.isDemo);
       const toolCalls = event.toolCalls?.length ? event.toolCalls : lastToolCalls;
       yield {
         type: 'done',
         content: event.content ?? content,
+        reasoning,
         usage,
         meta,
         finishReason,
+        maxTokens: effectiveMaxTokens,
+        isDemo,
         toolCalls,
       };
     }
@@ -151,17 +162,26 @@ export async function runAgentLoop({
   signal,
   onTimeline,
   onStreamDelta,
+  onStreamReasoning,
   onStreamToolDelta,
 }) {
   let steps = 0;
   let lastUsage = null;
   let lastMeta = {};
   let lastContent = '';
+  let lastReasoning = '';
+  let lastFinishReason = '';
+  let lastMaxTokens = maxTokens;
+  let lastIsDemo = false;
 
   while (steps < MAX_AGENT_STEPS) {
     if (signal?.aborted) {
       return {
         content: lastContent || 'Generation stopped.',
+        reasoning: lastReasoning,
+        finishReason: lastFinishReason,
+        maxTokens: lastMaxTokens,
+        isDemo: lastIsDemo,
         usage: lastUsage,
         meta: lastMeta,
         cancelled: true,
@@ -173,8 +193,11 @@ export async function runAgentLoop({
     onTimeline?.({ kind: 'step', label: `Model turn ${steps}`, status: 'running' });
 
     let content = '';
+    let reasoning = '';
     let toolCalls = [];
     let finishReason = '';
+    let turnMaxTokens = maxTokens;
+    let turnIsDemo = false;
 
     for await (const event of streamTurn({
       model,
@@ -188,15 +211,25 @@ export async function runAgentLoop({
       onToolDelta: onStreamToolDelta,
     })) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (event.type === 'delta') {
+      if (event.type === 'reasoning') {
+        reasoning += event.text;
+        onStreamReasoning?.(reasoning);
+      } else if (event.type === 'delta') {
         content += event.text;
         onStreamDelta?.(content);
       } else if (event.type === 'done') {
         content = event.content ?? content;
+        reasoning = event.reasoning ?? reasoning;
         toolCalls = event.toolCalls || [];
         finishReason = event.finishReason || '';
+        turnMaxTokens = event.maxTokens ?? turnMaxTokens;
+        turnIsDemo = Boolean(event.isDemo);
         lastUsage = event.usage;
         lastMeta = event.meta || {};
+        lastReasoning = reasoning;
+        lastFinishReason = finishReason;
+        lastMaxTokens = turnMaxTokens;
+        lastIsDemo = turnIsDemo;
       }
     }
 
@@ -212,7 +245,17 @@ export async function runAgentLoop({
 
     if (!toolCalls.length) {
       onTimeline?.({ kind: 'step', label: `Reply complete`, status: 'done' });
-      return { content, usage: lastUsage, meta: lastMeta, toolCalls: null, steps };
+      return {
+        content,
+        reasoning,
+        finishReason,
+        maxTokens: turnMaxTokens,
+        isDemo: turnIsDemo,
+        usage: lastUsage,
+        meta: lastMeta,
+        toolCalls: null,
+        steps,
+      };
     }
 
     lastContent = content;
@@ -230,6 +273,10 @@ export async function runAgentLoop({
       onTimeline?.({ kind: 'tools', label: 'Tool calls rejected', status: 'rejected', toolCalls: replayToolCalls });
       return {
         content: content || (signal?.aborted ? 'Generation stopped.' : 'Tool execution cancelled.'),
+        reasoning: lastReasoning,
+        finishReason: lastFinishReason,
+        maxTokens: lastMaxTokens,
+        isDemo: lastIsDemo,
         usage: lastUsage,
         meta: lastMeta,
         cancelled: true,
@@ -248,6 +295,10 @@ export async function runAgentLoop({
       if (signal?.aborted) {
         return {
           content: lastContent || 'Generation stopped.',
+          reasoning: lastReasoning,
+          finishReason: lastFinishReason,
+          maxTokens: lastMaxTokens,
+          isDemo: lastIsDemo,
           usage: lastUsage,
           meta: lastMeta,
           cancelled: true,
@@ -278,6 +329,10 @@ export async function runAgentLoop({
 
   return {
     content: 'Agent stopped after maximum tool steps.',
+    reasoning: lastReasoning,
+    finishReason: lastFinishReason,
+    maxTokens: lastMaxTokens,
+    isDemo: lastIsDemo,
     usage: lastUsage,
     meta: lastMeta,
     maxSteps: true,
