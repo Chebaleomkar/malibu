@@ -1,6 +1,6 @@
 ---
 title: Using Malibu with Codex CLI
-description: Configure Codex CLI with api.malibu.tech/v1 for DeepSeek V4.1 Flash 1214 on the Unlimited Plan, frontier models, and TEE routes.
+description: Configure Codex CLI with api.malibu.tech/v1 for DeepSeek V4.1 Flash 1214 on the Unlimited Plan and frontier models.
 icon: terminal
 ---
 
@@ -67,7 +67,17 @@ curl -sS https://api.malibu.tech/v1/responses \
 - `glm-5.3-flash-uncensored`: 1M free tokens/day (eligible accounts).
 - `deepseek-v4.1-flash`: Flagship coding route; compare live PAYG and member rates on [malibu.tech/plans](https://malibu.tech/plans/).
 - `deepseek-v4.1-flash-uncensored` & `gpt-6.2-astra`: Paid uncensored and frontier coding routes.
-- `deepseek-v4.1-flash-1214-uncensored-tee`: Intel TDX TEE route ([Verify Center](https://malibu.tech/verify/), [Trust Center](https://malibu.tech/trust/)). Keep `/v1` in `OPENAI_BASE_URL` and fund paid SKUs in [Console Billing](https://malibu.tech/console/balance/).
+- Confidential models such as `deepseek-v4.1-flash-1214-uncensored-tee` do not work in Codex. Use Claude Code, OpenCode or Hermes with the [local proxy](/cli/malibu-proxy).
+
+## Troubleshooting
+
+- **`401`:** the key is missing or wrong. Check that `MALIBU_API_KEY` is set in the terminal you started Codex from.
+- **`404 not_found`:** the base URL must be exactly `https://api.malibu.tech/v1`, with `/v1` and without `/chat/completions`.
+- **Codex still uses OpenAI:** run `malibu connect codex --model deepseek-v4.1-flash-1214`, which adds Malibu as a provider, then start Codex again.
+- **`402 insufficient_balance`:** the key works, but this model needs the [Unlimited Plan](https://malibu.tech/unlimited/) (`deepseek-v4.1-flash-1214` only) or a [balance](https://malibu.tech/console/balance/).
+- **`400 ehbp_required`:** `-tee` models do not work in Codex, because the [local proxy](/cli/malibu-proxy) they need does not support the Responses API. For confidential work, use a `-tee` model in Claude Code, OpenCode or Hermes. A model without `-tee` is not hardware-isolated.
+
+See [Fix setup errors](/guides/troubleshooting) for every other error.
 
 ## Compare pricing and uncensored models
 
