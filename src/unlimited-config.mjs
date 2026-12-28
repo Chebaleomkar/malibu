@@ -7,6 +7,7 @@
  * changing page layout or component structure.
  */
 
+import { codexMalibuCommand } from './codex-command.mjs';
 import {
   FREE_DAILY_TOKENS,
   UNLIMITED_PLAN,
@@ -402,17 +403,20 @@ export function buildAgentSetupPrompt(toolId = 'claude-code', protocol = 'messag
 
     case 'codex':
       return formatPrompt(
-        'Configure Codex CLI with a dedicated "malibu" profile for Malibu Unlimited Plan.',
+        'Add a separate codex-malibu command for Malibu Unlimited Plan. Leave my normal codex command alone.',
         [
           `Base URL: ${endpoints.responsesBase}`,
           'Wire API: responses (/v1/responses)',
           'Env key: MALIBU_API_KEY',
           `Model: ${mainModel}`,
-          'Context window: 1000000',
         ],
         [
-          `Create ~/.codex/malibu.config.toml with model_provider = "malibu", model = "${mainModel}", model_context_window = 1000000, and [model_providers.malibu] pointing to base_url = "${endpoints.responsesBase}", env_key = "MALIBU_API_KEY", wire_api = "responses".`,
-          'Leave ~/.codex/config.toml untouched and test with: codex exec -p malibu "Reply with the single word: ready".',
+          'If ~/.config/malibu/api_key is missing or empty, stop and ask me to save my key there with chmod 600. Never print the key.',
+          'If my shell startup file does not load MALIBU_API_KEY yet, add: export MALIBU_API_KEY="${MALIBU_API_KEY:-$(cat ~/.config/malibu/api_key 2>/dev/null)}"',
+          `Add this alias to the same file, on one line: alias codex-malibu='${codexMalibuCommand(mainModel)}'. If codex-malibu is already defined, show me the old line with any key hidden and ask before you replace it.`,
+          'Leave ~/.codex/config.toml untouched, and do not use OPENAI_BASE_URL, because Codex can ignore it.',
+          'Test with the full command from the alias, followed by: exec --skip-git-repo-check "Reply with the single word: ready". Load MALIBU_API_KEY from the key file for that one command.',
+          'Check that the test output says "provider: malibu". If it names another provider, tell me that a default profile in ~/.codex/config.toml overrides it. If the test worked, tell me to open a new terminal and run codex-malibu.',
         ],
       );
 

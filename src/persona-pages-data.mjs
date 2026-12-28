@@ -5,6 +5,7 @@
 // scripts/build-persona-pages.mjs. Every plan figure derives from
 // src/plans-data.mjs and src/unlimited-config.mjs.
 
+import { codexMalibuSnippet } from './codex-command.mjs';
 import {
   FREE_DAILY_TOKENS,
   MEMBER_COVERED_MODELS,
@@ -113,7 +114,7 @@ export const PERSONA_PAGES = Object.freeze([
       Object.freeze({
         tag: '03 · Zero-Drift Setup',
         heading: 'Connect tools in three commands',
-        body: 'Use malibu login and malibu connect to wire Claude Code, Codex CLI, OpenCode, Cline, Cursor, or Hermes, or copy the provider config below. Keep existing vendor profiles intact by using dedicated Malibu profiles.',
+        body: 'Use malibu login and malibu connect to wire Claude Code, Codex CLI, OpenCode, Cline, Cursor, or Hermes, or copy a snippet below. The Codex snippet leaves your normal codex setup unchanged.',
       }),
       Object.freeze({
         tag: '04 · Optional TEE Privacy',
@@ -151,18 +152,8 @@ claude -p "Reply with the single word: ready"`,
       Object.freeze({
         id: 'codex',
         label: 'Codex CLI',
-        code: `# ~/.codex/malibu.config.toml (dedicated profile)
-model_provider = "malibu"
-model = "${U_MODEL_ID}"
-model_context_window = 1000000
-
-[model_providers.malibu]
-base_url = "https://api.malibu.tech/v1"
-env_key = "MALIBU_API_KEY"
-wire_api = "responses"
-
-# Run without overwriting your default config:
-# codex exec -p malibu "Summarize the test failures."`,
+        code: `export MALIBU_API_KEY="\${MALIBU_API_KEY:-$(cat ~/.config/malibu/api_key 2>/dev/null)}"
+${codexMalibuSnippet(U_MODEL_ID)}`,
       }),
       Object.freeze({
         id: 'opencode',

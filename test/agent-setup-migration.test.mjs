@@ -15,7 +15,8 @@ import {
   renderAgentSnippet,
 } from '../console/keys-snippets.mjs';
 import { UNLIMITED_PLAN } from '../src/plans-data.mjs';
-import { UNLIMITED_FUNNEL_CONFIG, resolveUnlimitedFeatures } from '../src/unlimited-config.mjs';
+import { PERSONA_PAGES } from '../src/persona-pages-data.mjs';
+import { UNLIMITED_FUNNEL_CONFIG, buildAgentSetupPrompt, resolveUnlimitedFeatures } from '../src/unlimited-config.mjs';
 
 const root = new URL('..', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
@@ -158,9 +159,26 @@ test('every codex-malibu command sets Malibu as the provider', async () => {
     assert.ok(text.includes(`alias codex-malibu='${expected(model)}'`), file);
     assert.doesNotMatch(text, /OPENAI_BASE_URL=/, file);
   }
-  const snippet = renderAgentSnippet('codex-cli', { tier: 'unlimited' });
-  assert.ok(snippet.replace(/ \\\n\s+/g, ' ').includes(expected(`"${UNLIMITED_PLAN.model}"`)));
-  assert.doesNotMatch(snippet, /OPENAI_/);
+  const prompt = buildAgentSetupPrompt('codex', 'responses', 'standard', { model1214Live: true });
+  assert.ok(prompt.includes(`alias codex-malibu='${expected(UNLIMITED_PLAN.model)}'`));
+  // The alias follows the selected model.
+  for (const [plan, features] of [['standard', { model1214Live: false }], ['pro', { model1214Live: true, proTierEnabled: true }]]) {
+    const other = buildAgentSetupPrompt('codex', 'responses', plan, features);
+    const model = other.match(/^- Model: (.+)$/m)[1];
+    assert.notEqual(model, UNLIMITED_PLAN.model);
+    assert.ok(other.includes(`alias codex-malibu='${expected(model)}'`), plan);
+  }
+  // A missing key file must never blank a key that already works.
+  assert.match(prompt, /api_key is missing or empty, stop and ask me/);
+  assert.ok(prompt.includes('export MALIBU_API_KEY="${MALIBU_API_KEY:-$(cat ~/.config/malibu/api_key 2>/dev/null)}"'));
+  const personaSnippets = PERSONA_PAGES.flatMap((page) => page.snippets || []).filter((s) => s.id === 'codex').map((s) => s.code);
+  assert.ok(personaSnippets.length > 0);
+  for (const snippet of [renderAgentSnippet('codex-cli', { tier: 'unlimited' }), ...personaSnippets]) {
+    assert.ok(snippet.replace(/ \\\n\s+/g, ' ').includes(expected(`"${UNLIMITED_PLAN.model}"`)));
+    assert.doesNotMatch(snippet, /OPENAI_/);
+  }
+  // Codex CLI 0.133.0 does not find a profile saved as ~/.codex/malibu.config.toml.
+  for (const text of [prompt, ...personaSnippets]) assert.doesNotMatch(text, /malibu\.config\.toml|-p malibu/);
 });
 
 // The setup prompt and the docs carry the same launcher. MODEL and CONTEXT are
