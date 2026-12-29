@@ -27,6 +27,7 @@ import {
   testBalanceAlert,
   listApiKeys,
   createUnlimitedCheckout,
+  createUnlimitedWalletCheckout,
   loadKey,
   cancelUnlimitedSubscription,
   resumeUnlimitedSubscription,
@@ -97,6 +98,7 @@ import {
   unlimitedAutoCheckoutDecision,
   unlimitedAutoCheckoutKind,
   renderUnlimitedOfferHtml,
+  unlimitedWalletPayHtml,
   UNLIMITED_CHECKOUT_SUCCESS_MESSAGE,
   isInAppBrowser,
   unlimitedOfferNeedsSignIn,
@@ -1050,6 +1052,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     scrolled: false,
     offerPinned: unlimitedOfferPinned(unlParams, unlFeatures),
     checkoutKey: '',
+    walletKey: '',
     seatsKey: '',
     // Set when the buyer picks pay-from-balance, so the pending-plan flow
     // (deposit shortfall, then confirm) runs even with card checkout on.
@@ -1729,6 +1732,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
             <button type="button" class="btn ${u.active && !u.isInRenewalWindow ? 'ghost' : ''} sm" data-pass-subscribe="${esc(UNLIMITED_PLAN.id)}" ${ctaDisabled ? 'disabled' : ''}>${esc(ctaLabel)}</button>
           </div>
         </div>
+        ${ctaDisabled || stripeMeta.accountDisabled || unlimitedOfferNeedsSignIn(lastBalance) ? '' : unlimitedWalletPayHtml({
+          features: unlFeatures, seats: u.active ? 0 : 1, disabled: unlState.busy,
+        })}
         ${usageHtml}
       </div>`;
   }
@@ -2707,6 +2713,36 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           // exist, so a retry reuses the key and the server deduplicates it.
           if (err?.status && err.status < 500) unlState.checkoutKey = '';
           removeAutoCheckoutOverlay();
+          sayUnlimited(formatUnlimitedSubscriptionError(err, 'Could not start checkout.'), true);
+          setUnlimitedBusy(false);
+        });
+      return true;
+    }
+    const walletBtn = e.target.closest('[data-unl-wallet]');
+    if (walletBtn && !walletBtn.disabled && !unlState.busy) {
+      const wallet = walletBtn.dataset.unlWallet;
+      const seats = Number(walletBtn.dataset.unlWalletSeats) || 0;
+      if (unlState.walletKey.split('|')[0] !== `${wallet}:${seats}`) {
+        unlState.walletKey = `${wallet}:${seats}|${nextIdempotencyKey()}`;
+      }
+      setUnlimitedBusy(true);
+      sayUnlimited('Opening secure checkout…');
+      createUnlimitedWalletCheckout({ wallet, seats, idempotencyKey: unlState.walletKey.split('|')[1] })
+        .then((res) => {
+          if (closed) return;
+          const url = res?.checkout_url || '';
+          if (!isSafeStripeCheckoutUrl(url)) throw new Error('Checkout returned an unexpected link. Nothing was charged.');
+          const item = unlimitedItemForMode('monthly', res?.seats || seats || 1);
+          const purchase = { items: [item], value: item.price * item.quantity, paymentType: wallet };
+          trackBeginCheckout(purchase);
+          if (res?.session_id) savePendingPurchase({ transactionId: res.session_id, ...purchase });
+          clearPendingPlan();
+          window.location.assign(url);
+        })
+        .catch((err) => {
+          if (closed) return;
+          // After a network error or 5xx the session may exist: keep the key.
+          if (err?.status && err.status < 500) unlState.walletKey = '';
           sayUnlimited(formatUnlimitedSubscriptionError(err, 'Could not start checkout.'), true);
           setUnlimitedBusy(false);
         });

@@ -78,6 +78,9 @@ export const UNLIMITED_FUNNEL_CONFIG = Object.freeze({
     annualEnabled: true,
     // Live today: 30-day activation paid from Base USDC / Tron USDT balance.
     cryptoPayEnabled: true,
+    // One payment by Alipay or WeChat Pay for 30 days, no renewal. Needs the
+    // API to accept {"plan":"unlimited","wallet":…} on POST /v1/balance/stripe/checkout.
+    walletPayEnabled: false,
     // Wave 1. Public GET /v1/speed telemetry.
     liveSpeedEnabled: false,
     // Wave 1. Unlimited covers DeepSeek V4.1 Flash 1214. Set in

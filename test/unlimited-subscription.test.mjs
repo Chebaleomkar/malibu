@@ -25,6 +25,7 @@ import {
   closeRefusedTrial,
   refusedTrialClosedMessage,
   renderUnlimitedOfferHtml,
+  unlimitedWalletPayHtml,
   unlimitedCheckoutUnavailableReason,
   unlimitedAutoCheckoutDecision,
   renderUnlimitedSubscriptionHtml,
@@ -54,6 +55,7 @@ test('shipped flags match what is live: card, trial and annual on; speed and Wav
   assert.equal(f.annualEnabled, true);
   assert.equal(f.liveSpeedEnabled, false);
   assert.equal(f.cryptoPayEnabled, true);
+  assert.equal(f.walletPayEnabled, false, 'walletPayEnabled stays off until the API with the wallet checkout is live');
   for (const k of ['proTierEnabled', 'accountMcpEnabled', 'hostedSearchEnabled', 'wildcardAliasingEnabled']) {
     assert.equal(f[k], false, `${k} must stay off until Wave 2 deploys`);
   }
@@ -815,7 +817,7 @@ test('with cardSubscriptionEnabled off, Plans & Billing renders exactly as befor
   assert.match(bal, /const signedOutOpts = unlimitedSignedOutOptions\(currentUnlimitedFeatures\(\), window\.location\.search, \{ inAppBrowser \}\);/);
   const handler = bal.slice(bal.indexOf('function handleUnlimitedClick'), bal.indexOf('const onRootClick'));
   const thens = handler.match(/\.then\((async )?\(res\) => \{\n\s+if \(closed\) return;/g) || [];
-  assert.equal(thens.length, 5, 'checkout, seats, cancel, resume and portal success paths check closed');
+  assert.equal(thens.length, 6, 'checkout, wallet checkout, seats, cancel, resume and portal success paths check closed');
 });
 
 test('checkout mode resolution is idempotent, so a CTA resolved once keeps its URL', () => {
@@ -1057,4 +1059,24 @@ test('Console Unlimited cards render exact 24h allowance, slow-lane pace, seat c
   const { clampSeats } = await import('../console/views/unlimited-subscription.mjs');
   assert.equal(clampSeats(5), 5);
   assert.equal(clampSeats(6), 5);
+});
+
+test('Alipay and WeChat Pay buttons: off by flag, priced by seats, never on annual or without sign-in', () => {
+  const on = { ...ALL_ON, walletPayEnabled: true };
+  const offer = (state) => renderUnlimitedOfferHtml({ kind: 'monthly', seats: 2, features: on, ...state });
+  assert.doesNotMatch(offer({ features: ALL_ON }), /data-unl-wallet/);
+  assert.match(offer({}), /data-unl-wallet="alipay" data-unl-wallet-seats="2" >Pay \$58 with Alipay 支付宝</);
+  assert.match(offer({}), /data-unl-wallet="wechat_pay" data-unl-wallet-seats="2" >Pay \$58 with WeChat Pay 微信支付</);
+  assert.match(offer({}), /does not renew automatically/);
+  assert.match(offer({ kind: 'trial' }), /data-unl-wallet-seats="1"/);
+  assert.match(offer({ busy: true }), /data-unl-wallet-seats="2" disabled/);
+  assert.doesNotMatch(offer({ kind: 'annual' }), /data-unl-wallet/);
+  assert.doesNotMatch(offer({ signInRequired: true }), /data-unl-wallet/);
+  assert.match(unlimitedWalletPayHtml({ features: on }), /data-unl-wallet-seats="0" >Renew with Alipay 支付宝</);
+});
+
+test('the wallet payment sends only the plan, the wallet and the seats', () => {
+  const src = read('console/api.js');
+  const body = src.slice(src.indexOf('export async function createUnlimitedWalletCheckout'));
+  assert.match(body, /plan: 'unlimited', wallet, \.\.\.\(seats > 0 \? \{ seats \} : \{\}\)/);
 });

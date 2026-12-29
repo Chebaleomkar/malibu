@@ -430,6 +430,20 @@ function seatStepperHtml({ seats, min = 1, max = PRICING.maxSeats, disabled = fa
 }
 
 /**
+ * One payment by Alipay or WeChat Pay for 30 days, or '' while it is off.
+ * seats 0 renews the current plan with the seats it has.
+ */
+export function unlimitedWalletPayHtml({ features = {}, seats = 0, disabled = false } = {}) {
+  if (!features.walletPayEnabled) return '';
+  const verb = seats > 0 ? `Pay ${money(PRICING.monthlyUsd * seats)}` : 'Renew';
+  const button = (wallet, name) => `<button type="button" class="btn ghost" data-unl-wallet="${wallet}" data-unl-wallet-seats="${seats}" ${disabled ? 'disabled' : ''}>${esc(`${verb} with ${name}`)}</button>`;
+  return `<div class="unl-wallet">
+      <div class="unl-offer-actions">${button('alipay', 'Alipay 支付宝')}${button('wechat_pay', 'WeChat Pay 微信支付')}</div>
+      <p class="hint">One payment for 30 days. It does not renew automatically. WeChat Pay works from mainland China (turn off any VPN) and shows a code to scan, so open it on a computer. Anywhere else, or on a phone, use Alipay.</p>
+    </div>`;
+}
+
+/**
  * The buy card while the account has no card subscription.
  * state: { kind, seats, note, features, busy, highlighted, unavailableReason,
  *          signInRequired, inAppBrowser, trialCardRefused }
@@ -527,7 +541,8 @@ export function renderUnlimitedOfferHtml(state = {}) {
       <p class="hint" data-unl-signin-note>This key has no sign-in to recover it, so it cannot buy the Unlimited Plan. Sign in with GitHub, Google, or a crypto wallet; your plan choice carries through. The key keeps working for pay-as-you-go.</p>` : `<div class="unl-offer-actions">
         <button type="button" class="btn" data-unl-checkout="${esc(kind)}" ${state.busy || blocked ? 'disabled' : ''}>${esc(ctaLabel)}</button>
         <span class="unl-offer-secure">Secure checkout by Stripe</span>
-      </div>`}
+      </div>
+      ${kind === 'annual' ? '' : unlimitedWalletPayHtml({ features: f, seats, disabled: state.busy || blocked })}`}
       ${state.trialCardRefused ? `<p class="hint unl-warn" role="status" data-unl-card-refused>${esc(UNLIMITED_TRIAL_CARD_REFUSED_MESSAGE)}</p>` : ''}
       ${blocked ? `<p class="hint unl-warn">${esc(state.unavailableReason)}</p>` : ''}
       ${inAppHintHtml(state.inAppBrowser)}
