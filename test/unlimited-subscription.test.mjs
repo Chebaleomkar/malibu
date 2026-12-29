@@ -31,6 +31,7 @@ import {
   billingPlanLine,
   unlimitedCheckoutUnavailableReason,
   unlimitedAutoCheckoutDecision,
+  unlimitedTrialUsedNoticeHtml,
   renderUnlimitedSubscriptionHtml,
   unlimitedRailPill,
   unlimitedBillingContext,
@@ -192,6 +193,30 @@ test('checkout intent applies flags and trial eligibility', () => {
   assert.equal(resolveUnlimitedCheckoutIntent({ payment: 'crypto' }, ALL_ON).kind, 'crypto');
   assert.equal(resolveUnlimitedCheckoutIntent({ billing: 'monthly', seats: 2 }, ALL_ON).seats, 2);
   assert.equal(resolveUnlimitedCheckoutIntent({ mode: 'trial', seats: 2 }, ALL_ON).seats, 1);
+});
+
+test('Billing says at the top that the $1 day was already used, only to buyers who asked for it', () => {
+  const base = { params: { mode: 'trial', seats: 1 }, features: ALL_ON, sub: { trialEligible: false }, mode: 'offer', trialSold: true };
+  const html = unlimitedTrialUsedNoticeHtml(base);
+  assert.match(html, /You already used your \$1 day/);
+  assert.match(html, /Nothing was charged/);
+  assert.match(html, /Unlimited for \$29 below/);
+  assert.doesNotMatch(unlimitedTrialUsedNoticeHtml({ ...base, blocked: true }), /below/);
+  for (const [why, over] of Object.entries({
+    'did not press a $1 button': { params: { seats: 1 } },
+    'asked for the yearly plan': { params: { mode: 'trial', billing: 'annual', seats: 1 } },
+    'can still use the $1 day': { sub: { trialEligible: true } },
+    'eligibility not known': { sub: { trialEligible: null } },
+    'card refused for the trial has its own message': { sub: { trialEligible: false, trialCardRefused: true } },
+    'already has a card plan': { mode: 'subscription' },
+    'already has a 30-day plan': { mode: 'legacy' },
+    'the $1 day is switched off for everyone': { trialSold: false },
+    'trial flag off': { features: { ...ALL_ON, trialEnabled: false } },
+  })) assert.equal(unlimitedTrialUsedNoticeHtml({ ...base, ...over }), '', why);
+  assert.equal(parseUnlimitedPlanSummary({}, { unlimited: { trial_enabled: true } }).trialSold, true);
+  assert.equal(parseUnlimitedPlanSummary({}, { unlimited: {} }).trialSold, false);
+  const js = read('console/views/balance.js');
+  assert.ok(js.indexOf('data-trial-used-slot') < js.indexOf('<div class="billing-stats">'), 'above everything else on the page');
 });
 
 test('renewal disclosure states today, the renewal date and amount, and how to cancel', () => {

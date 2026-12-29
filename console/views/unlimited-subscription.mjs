@@ -187,6 +187,18 @@ export function resolveUnlimitedCheckoutIntent(params = {}, features = {}, statu
   return { kind: 'monthly', seats, note: '' };
 }
 
+/**
+ * Notice for the top of Billing when a buyer pressed a $1 button but the
+ * account already used its $1 day, so Stripe did not open. '' for everyone else.
+ * mode: unlimitedCardMode(); trialSold: the plan catalog still sells the $1 day.
+ */
+export function unlimitedTrialUsedNoticeHtml({ params = {}, features = {}, sub = {}, mode = '', trialSold = false, blocked = false } = {}) {
+  if (params.mode !== 'trial' || mode !== 'offer' || !trialSold || sub.trialEligible !== false || sub.trialCardRefused) return '';
+  const intent = resolveUnlimitedCheckoutIntent(params, features, sub);
+  if (!features.trialEnabled || intent.kind !== 'monthly') return '';
+  return `<div class="billing-notice"><strong>You already used your ${money(PRICING.trialUsd)} day</strong><p>Each account gets one. Nothing was charged.${blocked ? '' : ` You can still get Unlimited for ${money(PRICING.monthlyUsd)} below.`}</p></div>`;
+}
+
 /** Use rules shown next to the checkout button; full text is in the Terms. */
 export const UNLIMITED_USE_RULES = 'Each seat is for one person\u2019s own use. No reselling, no shared team keys, no listing on Malibu Earn and no production app backends.';
 export const UNLIMITED_RULES_URL = '/terms/#unlimited';

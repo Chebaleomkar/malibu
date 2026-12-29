@@ -1117,6 +1117,7 @@ export function parseUnlimitedPlanSummary(planData, catalog = null, nowMs = Date
     salesEnabled,
     soldOut,
     walletEnabled: hasCatalog && cat.wallet_enabled === true,
+    trialSold: hasCatalog && cat.trial_enabled === true,
     agents,
   };
 }

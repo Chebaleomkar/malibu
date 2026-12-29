@@ -97,6 +97,7 @@ import {
   loadPlan,
   unlimitedAutoCheckoutDecision,
   unlimitedAutoCheckoutKind,
+  unlimitedTrialUsedNoticeHtml,
   renderUnlimitedOfferHtml,
   unlimitedOncePayButtonHtml,
   unlimitedPayListHtml,
@@ -435,6 +436,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   }
 
   root.innerHTML = `
+    <div data-trial-used-slot role="status"></div>
     <div class="billing-stats">
       <div class="billing-stat">
         <span class="lbl">Plan</span>
@@ -1724,10 +1726,33 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     };
   }
 
+  // Says at the top of the page why a $1 button did not open Stripe.
+  function paintTrialUsedNotice(planData) {
+    const slot = el('trial-used-slot');
+    if (!slot) return false;
+    const sub = parseUnlimitedSubscription(planData);
+    const u = parseUnlimitedPlanSummary(planData, lastPlanCatalog);
+    const html = unlimitedTrialUsedNoticeHtml({
+      params: unlParams,
+      features: unlFeatures,
+      sub,
+      mode: unlimitedCardMode({ features: unlFeatures, sub, legacyActive: u.active }),
+      trialSold: u.trialSold,
+      blocked: Boolean(unlimitedCheckoutUnavailableReason(u, { cardsDisabled: stripeMeta.accountDisabled })),
+    });
+    // Repaints are frequent; an unchanged status must not be announced again.
+    if (slot.dataset.html !== html) {
+      slot.dataset.html = html;
+      slot.innerHTML = html;
+    }
+    return Boolean(html);
+  }
+
   // Card-subscription view. Returns false to fall back to the 30d card: flag
   // off, or a 30d balance plan is active.
   function paintUnlimitedSubscriptionCard(planData, wrap) {
     if (!unlFeatures.cardSubscriptionEnabled) return false;
+    const trialUsedShown = paintTrialUsedNotice(planData);
     const sub = parseUnlimitedSubscription(planData);
     const u = parseUnlimitedPlanSummary(planData, lastPlanCatalog);
     const mode = unlimitedCardMode({
@@ -1760,7 +1785,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       ...payMethodState(planData),
       saleClosed: Boolean(unlimitedCheckoutUnavailableReason(u)),
       seats: unlState.seats,
-      note: unlState.kind ? '' : intent.note,
+      note: unlState.kind || trialUsedShown ? '' : intent.note,
       features: unlFeatures,
       trialEligible: sub.trialEligible,
       trialCardRefused: sub.trialCardRefused,
@@ -1774,7 +1799,8 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       promo: unlPromo,
     });
     if (specsOpen) wrap.querySelector('.unl-specs').open = true;
-    if (!unlState.balanceIntent && (requestedPlanId === 'unlimited' || unlParams.plan === 'unlimited')) scrollUnlimitedIntoView('.unl-offer-actions .btn');
+    // The notice is at the top of the page, so do not scroll past it.
+    if (!trialUsedShown && !unlState.balanceIntent && (requestedPlanId === 'unlimited' || unlParams.plan === 'unlimited')) scrollUnlimitedIntoView('.unl-offer-actions .btn');
     if (!promoPrechecked && unlPromo.code && unlParams.go !== 'checkout' && kind !== 'trial' && !unlimitedOfferNeedsSignIn(lastBalance)) {
       promoPrechecked = true;
       if (!unlPromo.result && !unlPromo.checking) {
