@@ -5,8 +5,15 @@
     <link>https://malibu.tech/blog/</link>
     <description>Engineering notes and network updates on uncensored AI routing, TEE confidential compute, and the Apple Silicon + NVIDIA fleet behind Malibu.</description>
     <language>en-us</language>
-    <lastBuildDate>Mon, 28 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Tue, 29 Dec 2026 00:00:00 GMT</lastBuildDate>
     <atom:link href="https://malibu.tech/blog/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Switching to an OpenAI-compatible API without rewriting your code</title>
+      <link>https://malibu.tech/blog/openai-compatible-api-drop-in/</link>
+      <guid isPermaLink="true">https://malibu.tech/blog/openai-compatible-api-drop-in/</guid>
+      <pubDate>Tue, 29 Dec 2026 00:00:00 GMT</pubDate>
+      <description>What an OpenAI-compatible endpoint actually covers, the three values you change to move a coding agent onto api.malibu.tech, and the model IDs that break first.</description>
+    </item>
     <item>
       <title>Claude Code usage limit reached? How to keep coding</title>
       <link>https://malibu.tech/blog/claude-code-usage-limit-reached/</link>
