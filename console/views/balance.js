@@ -100,6 +100,7 @@ import {
   renderUnlimitedOfferHtml,
   unlimitedWalletPayHtml,
   UNLIMITED_CHECKOUT_SUCCESS_MESSAGE,
+  UNLIMITED_WALLET_SUCCESS_MESSAGE,
   isInAppBrowser,
   unlimitedOfferNeedsSignIn,
   unlimitedBillingContext,
@@ -1618,6 +1619,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       seats: unlState.seats,
       note: unlState.kind ? '' : intent.note,
       features: unlFeatures,
+      walletEnabled: u.walletEnabled,
       trialEligible: sub.trialEligible,
       trialCardRefused: sub.trialCardRefused,
       busy: unlState.busy,
@@ -1733,7 +1735,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           </div>
         </div>
         ${ctaDisabled || stripeMeta.accountDisabled || unlimitedOfferNeedsSignIn(lastBalance) ? '' : unlimitedWalletPayHtml({
-          features: unlFeatures, seats: u.active ? 0 : 1, disabled: unlState.busy,
+          enabled: u.walletEnabled, seats: u.active ? u.agents : 1, disabled: unlState.busy,
         })}
         ${usageHtml}
       </div>`;
@@ -2721,7 +2723,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     const walletBtn = e.target.closest('[data-unl-wallet]');
     if (walletBtn && !walletBtn.disabled && !unlState.busy) {
       const wallet = walletBtn.dataset.unlWallet;
-      const seats = Number(walletBtn.dataset.unlWalletSeats) || 0;
+      const seats = Number(walletBtn.dataset.unlWalletSeats) || 1;
       if (unlState.walletKey.split('|')[0] !== `${wallet}:${seats}`) {
         unlState.walletKey = `${wallet}:${seats}|${nextIdempotencyKey()}`;
       }
@@ -2732,7 +2734,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           if (closed) return;
           const url = res?.checkout_url || '';
           if (!isSafeStripeCheckoutUrl(url)) throw new Error('Checkout returned an unexpected link. Nothing was charged.');
-          const item = unlimitedItemForMode('monthly', res?.seats || seats || 1);
+          const item = unlimitedItemForMode('monthly', res?.seats || seats);
           const purchase = { items: [item], value: item.price * item.quantity, paymentType: wallet };
           trackBeginCheckout(purchase);
           if (res?.session_id) savePendingPurchase({ transactionId: res.session_id, ...purchase });
@@ -2743,7 +2745,8 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           if (closed) return;
           // After a network error or 5xx the session may exist: keep the key.
           if (err?.status && err.status < 500) unlState.walletKey = '';
-          sayUnlimited(formatUnlimitedSubscriptionError(err, 'Could not start checkout.'), true);
+          const off = err?.body?.error?.code === 'mode_unavailable';
+          sayUnlimited(off ? 'Alipay and WeChat Pay are not available right now. Pay by card or from your balance instead.' : formatUnlimitedSubscriptionError(err, 'Could not start checkout.'), true);
           setUnlimitedBusy(false);
         });
       return true;
@@ -3971,7 +3974,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     } catch {}
     if (unlParams.checkout === 'success') {
       consumePendingPurchaseAndTrack();
-      sayPass(UNLIMITED_CHECKOUT_SUCCESS_MESSAGE);
+      sayPass(unlParams.payment === 'wallet' ? UNLIMITED_WALLET_SUCCESS_MESSAGE : UNLIMITED_CHECKOUT_SUCCESS_MESSAGE);
       toast?.('Unlimited Plan checkout complete.');
       unlReturnTimers = [3000, 8000, 15000].map((ms) => setTimeout(() => {
         if (!closed) refreshAll().catch(() => {});

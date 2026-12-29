@@ -1114,6 +1114,8 @@ export function parseUnlimitedPlanSummary(planData, catalog = null, nowMs = Date
     hasCatalog,
     salesEnabled,
     soldOut,
+    walletEnabled: hasCatalog && cat.wallet_enabled === true,
+    agents: Math.max(1, Math.floor(Number(raw.agents) || 1)),
   };
 }
 

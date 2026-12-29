@@ -38,6 +38,7 @@ import {
 const { extractPreservedReturnQuery, sanitizeConsoleReturnPath } = await import(
   `data:text/javascript,${encodeURIComponent(await readFile(new URL('../console/auth.js', import.meta.url), 'utf8'))}`
 );
+import { parseUnlimitedPlanSummary } from '../console/views/balance-helpers.mjs';
 
 const ROOT = process.cwd();
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -55,7 +56,6 @@ test('shipped flags match what is live: card, trial and annual on; speed and Wav
   assert.equal(f.annualEnabled, true);
   assert.equal(f.liveSpeedEnabled, false);
   assert.equal(f.cryptoPayEnabled, true);
-  assert.equal(f.walletPayEnabled, false, 'walletPayEnabled stays off until the API with the wallet checkout is live');
   for (const k of ['proTierEnabled', 'accountMcpEnabled', 'hostedSearchEnabled', 'wildcardAliasingEnabled']) {
     assert.equal(f[k], false, `${k} must stay off until Wave 2 deploys`);
   }
@@ -1061,10 +1061,9 @@ test('Console Unlimited cards render exact 24h allowance, slow-lane pace, seat c
   assert.equal(clampSeats(6), 5);
 });
 
-test('Alipay and WeChat Pay buttons: off by flag, priced by seats, never on annual or without sign-in', () => {
-  const on = { ...ALL_ON, walletPayEnabled: true };
-  const offer = (state) => renderUnlimitedOfferHtml({ kind: 'monthly', seats: 2, features: on, ...state });
-  assert.doesNotMatch(offer({ features: ALL_ON }), /data-unl-wallet/);
+test('Alipay and WeChat Pay buttons: only when the catalog offers them, priced by seats, never on annual or without sign-in', () => {
+  const offer = (state) => renderUnlimitedOfferHtml({ kind: 'monthly', seats: 2, features: ALL_ON, walletEnabled: true, ...state });
+  assert.doesNotMatch(offer({ walletEnabled: false }), /data-unl-wallet/);
   assert.match(offer({}), /data-unl-wallet="alipay" data-unl-wallet-seats="2" >Pay \$58 with Alipay 支付宝</);
   assert.match(offer({}), /data-unl-wallet="wechat_pay" data-unl-wallet-seats="2" >Pay \$58 with WeChat Pay 微信支付</);
   assert.match(offer({}), /does not renew automatically/);
@@ -1072,11 +1071,25 @@ test('Alipay and WeChat Pay buttons: off by flag, priced by seats, never on annu
   assert.match(offer({ busy: true }), /data-unl-wallet-seats="2" disabled/);
   assert.doesNotMatch(offer({ kind: 'annual' }), /data-unl-wallet/);
   assert.doesNotMatch(offer({ signInRequired: true }), /data-unl-wallet/);
-  assert.match(unlimitedWalletPayHtml({ features: on }), /data-unl-wallet-seats="0" >Renew with Alipay 支付宝</);
+  assert.match(unlimitedWalletPayHtml({ enabled: true, seats: 3 }), /data-unl-wallet-seats="3" >Pay \$87 with Alipay 支付宝</);
 });
 
 test('the wallet payment sends only the plan, the wallet and the seats', () => {
   const src = read('console/api.js');
   const body = src.slice(src.indexOf('export async function createUnlimitedWalletCheckout'));
-  assert.match(body, /plan: 'unlimited', wallet, \.\.\.\(seats > 0 \? \{ seats \} : \{\}\)/);
+  assert.match(body, /plan: 'unlimited', wallet, seats \}/);
+});
+
+test('the plan catalog alone turns the wallet payment on, with the seats of the current plan', () => {
+  const plan = { unlimited: { active: true, agents: 3 } };
+  assert.equal(parseUnlimitedPlanSummary(plan, { unlimited: { wallet_enabled: true } }).walletEnabled, true);
+  assert.equal(parseUnlimitedPlanSummary(plan, { unlimited: { wallet_enabled: true } }).agents, 3);
+  assert.equal(parseUnlimitedPlanSummary(plan, { unlimited: {} }).walletEnabled, false);
+  assert.equal(parseUnlimitedPlanSummary(plan, null).walletEnabled, false);
+  assert.equal(parseUnlimitedPlanSummary({}, null).agents, 1);
+});
+
+test('the return from a wallet payment is recognised', () => {
+  assert.equal(parseUnlimitedFunnelParams('?plan=unlimited&checkout=success&payment=wallet').payment, 'wallet');
+  assert.equal(parseUnlimitedFunnelParams('?payment=other').payment, '');
 });

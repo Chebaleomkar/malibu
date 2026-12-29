@@ -94,7 +94,9 @@ export function parseUnlimitedFunnelParams(search = '', { maxSeats = PRICING.max
   const mode = get('mode') === 'trial' ? 'trial' : '';
   const billingRaw = get('billing');
   const billing = billingRaw === 'monthly' || billingRaw === 'annual' ? billingRaw : '';
-  const payment = get('payment') === 'crypto' ? 'crypto' : '';
+  const paymentRaw = get('payment');
+  // wallet: back from an Alipay or WeChat Pay checkout.
+  const payment = paymentRaw === 'crypto' || paymentRaw === 'wallet' ? paymentRaw : '';
   const seatsRaw = get('seats');
   const seats = /^[1-9][0-9]?$/.test(seatsRaw) ? clampSeats(seatsRaw, maxSeats) : 1;
   const srcRaw = get('src');
@@ -362,6 +364,8 @@ export const UNLIMITED_IN_APP_BROWSER_HINT = 'You are in an app\u2019s built-in 
 
 export const UNLIMITED_CHECKOUT_SUCCESS_MESSAGE = 'Checkout complete. Your Unlimited Plan turns on once Stripe confirms the payment, usually within a few seconds; refresh this page if it has not appeared. Your API key is in Console \u2192 Keys, tied to the GitHub, Google or wallet sign-in you used, so you can sign in on any browser to get it.';
 
+export const UNLIMITED_WALLET_SUCCESS_MESSAGE = 'Payment complete. Your 30 days of the Unlimited Plan start once Stripe confirms it, usually within a few seconds; refresh this page if the plan has not appeared. If it could not start, the money is on your balance and you can use it to buy the plan. Your API key is in Console \u2192 Keys.';
+
 export const UNLIMITED_TRIAL_CARD_REFUSED_MESSAGE = 'This card was already used for a trial. You can start the monthly plan or top up.';
 
 function inAppHintHtml(show) {
@@ -430,13 +434,12 @@ function seatStepperHtml({ seats, min = 1, max = PRICING.maxSeats, disabled = fa
 }
 
 /**
- * One payment by Alipay or WeChat Pay for 30 days, or '' while it is off.
- * seats 0 renews the current plan with the seats it has.
+ * One payment by Alipay or WeChat Pay for 30 days, or '' while the plan
+ * catalog does not offer it (wallet_enabled).
  */
-export function unlimitedWalletPayHtml({ features = {}, seats = 0, disabled = false } = {}) {
-  if (!features.walletPayEnabled) return '';
-  const verb = seats > 0 ? `Pay ${money(PRICING.monthlyUsd * seats)}` : 'Renew';
-  const button = (wallet, name) => `<button type="button" class="btn ghost" data-unl-wallet="${wallet}" data-unl-wallet-seats="${seats}" ${disabled ? 'disabled' : ''}>${esc(`${verb} with ${name}`)}</button>`;
+export function unlimitedWalletPayHtml({ enabled = false, seats = 1, disabled = false } = {}) {
+  if (!enabled) return '';
+  const button = (wallet, name) => `<button type="button" class="btn ghost" data-unl-wallet="${wallet}" data-unl-wallet-seats="${seats}" ${disabled ? 'disabled' : ''}>${esc(`Pay ${money(PRICING.monthlyUsd * seats)} with ${name}`)}</button>`;
   return `<div class="unl-wallet">
       <div class="unl-offer-actions">${button('alipay', 'Alipay 支付宝')}${button('wechat_pay', 'WeChat Pay 微信支付')}</div>
       <p class="hint">One payment for 30 days. It does not renew automatically. WeChat Pay works from mainland China (turn off any VPN) and shows a code to scan, so open it on a computer. Anywhere else, or on a phone, use Alipay.</p>
@@ -542,7 +545,7 @@ export function renderUnlimitedOfferHtml(state = {}) {
         <button type="button" class="btn" data-unl-checkout="${esc(kind)}" ${state.busy || blocked ? 'disabled' : ''}>${esc(ctaLabel)}</button>
         <span class="unl-offer-secure">Secure checkout by Stripe</span>
       </div>
-      ${kind === 'annual' ? '' : unlimitedWalletPayHtml({ features: f, seats, disabled: state.busy || blocked })}`}
+      ${kind === 'annual' ? '' : unlimitedWalletPayHtml({ enabled: state.walletEnabled, seats, disabled: state.busy || blocked })}`}
       ${state.trialCardRefused ? `<p class="hint unl-warn" role="status" data-unl-card-refused>${esc(UNLIMITED_TRIAL_CARD_REFUSED_MESSAGE)}</p>` : ''}
       ${blocked ? `<p class="hint unl-warn">${esc(state.unavailableReason)}</p>` : ''}
       ${inAppHintHtml(state.inAppBrowser)}

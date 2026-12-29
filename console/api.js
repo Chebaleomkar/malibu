@@ -634,10 +634,9 @@ export async function createStripeCheckout({ amountUsd, savePaymentMethod = fals
 
 /**
  * Stripe Checkout for one 30-day Unlimited period, paid once by Alipay or
- * WeChat Pay. The server sets the price; without seats a renewal keeps the
- * current seat count. wallet: 'alipay' | 'wechat_pay'.
+ * WeChat Pay. The server sets the price from the seats. wallet: 'alipay' | 'wechat_pay'.
  */
-export async function createUnlimitedWalletCheckout({ wallet, seats = 0, idempotencyKey = '' } = {}) {
+export async function createUnlimitedWalletCheckout({ wallet, seats = 1, idempotencyKey = '' } = {}) {
   const key = String(idempotencyKey || '').trim();
   const r = await fetch(`${BASE}/v1/balance/stripe/checkout`, {
     method: 'POST',
@@ -647,7 +646,7 @@ export async function createUnlimitedWalletCheckout({ wallet, seats = 0, idempot
       ...authHeaders(),
       ...(key ? { 'Idempotency-Key': key } : {}),
     },
-    body: JSON.stringify({ plan: 'unlimited', wallet, ...(seats > 0 ? { seats } : {}) }),
+    body: JSON.stringify({ plan: 'unlimited', wallet, seats }),
   });
   const j = await readJSON(r);
   if (!r.ok) throwGatewayError(r, j, 'Could not start checkout.');
