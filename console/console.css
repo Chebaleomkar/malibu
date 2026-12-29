@@ -2235,6 +2235,8 @@ h1 { margin: 14px 0 6px; font-weight: 500; font-size: 32px; letter-spacing: -0.0
   gap: 10px 14px;
   margin-top: 14px;
 }
+.unl-wallet { margin-top: 12px; }
+.unl-wallet .hint { margin: 6px 0 0; }
 .unl-offer-secure { font-size: 12px; color: var(--color-ink-3); }
 .unl-alt {
   display: flex;

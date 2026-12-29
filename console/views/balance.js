@@ -27,6 +27,7 @@ import {
   testBalanceAlert,
   listApiKeys,
   createUnlimitedCheckout,
+  createUnlimitedWalletCheckout,
   loadKey,
   cancelUnlimitedSubscription,
   resumeUnlimitedSubscription,
@@ -97,7 +98,9 @@ import {
   unlimitedAutoCheckoutDecision,
   unlimitedAutoCheckoutKind,
   renderUnlimitedOfferHtml,
+  unlimitedWalletPayHtml,
   UNLIMITED_CHECKOUT_SUCCESS_MESSAGE,
+  UNLIMITED_WALLET_SUCCESS_MESSAGE,
   isInAppBrowser,
   unlimitedOfferNeedsSignIn,
   unlimitedBillingContext,
@@ -1050,6 +1053,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     scrolled: false,
     offerPinned: unlimitedOfferPinned(unlParams, unlFeatures),
     checkoutKey: '',
+    walletKey: '',
     seatsKey: '',
     // Set when the buyer picks pay-from-balance, so the pending-plan flow
     // (deposit shortfall, then confirm) runs even with card checkout on.
@@ -1223,6 +1227,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       return {
         ...UNLIMITED_PLAN,
         priceUsd: u.priceUsd,
+        agents: u.agents,
         durationDays: u.durationDays,
         model: u.model,
         maxConcurrentSlots: u.maxConcurrentSlots,
@@ -1615,6 +1620,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       seats: unlState.seats,
       note: unlState.kind ? '' : intent.note,
       features: unlFeatures,
+      walletEnabled: u.walletEnabled,
       trialEligible: sub.trialEligible,
       trialCardRefused: sub.trialCardRefused,
       busy: unlState.busy,
@@ -1691,7 +1697,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       model: u.model,
       maxConcurrentSlots: u.maxConcurrentSlots,
       durationDays: u.durationDays,
-      priceUsd: u.priceUsd,
+      priceUsd: u.priceUsd / u.agents, // shown per seat
       fairUseLimit: u.fairUseLimit,
       dailyCapUnits,
     });
@@ -1729,6 +1735,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
             <button type="button" class="btn ${u.active && !u.isInRenewalWindow ? 'ghost' : ''} sm" data-pass-subscribe="${esc(UNLIMITED_PLAN.id)}" ${ctaDisabled ? 'disabled' : ''}>${esc(ctaLabel)}</button>
           </div>
         </div>
+        ${ctaDisabled || stripeMeta.accountDisabled || unlimitedOfferNeedsSignIn(lastBalance) ? '' : unlimitedWalletPayHtml({
+          enabled: u.walletEnabled, seats: u.agents, disabled: unlState.busy,
+        })}
         ${usageHtml}
       </div>`;
   }
@@ -2251,6 +2260,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         const reqMemberStatus = requestedPlanId !== 'unlimited'
           ? parseMemberTierStatus(planRes.value, memberCatalogFor(planRes.value))
           : null;
+        // Back from a wallet payment, or from its reminder: never ask for a
+        // deposit unless the buyer picks paying from the balance.
+        const unlWalletFlow = reqTier?.id === 'unlimited' && unlParams.payment === 'wallet'
+          && !unlState.balanceIntent && pendingConfirmTierId !== 'unlimited';
         // A card subscription renews through Stripe: never open the
         // balance-renewal bar for it (its card shows status and cancel).
         const unlHasCardSub = reqTier?.id === 'unlimited'
@@ -2259,7 +2272,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           // paintUnlimitedSubscriptionCard shows the offer (terms + checkout,
           // nothing charged until clicked) or, for a card subscriber, the
           // manage card (status, portal, cancel; no checkout button).
-          sayPass('');
+          if (!unlWalletFlow) sayPass('');
+        } else if (unlWalletFlow) {
+          // Keep the message about the payment.
         } else if (reqTier?.id === 'unlimited') {
           const u = parseUnlimitedPlanSummary(planRes.value, lastPlanCatalog);
           if (u.active && !u.isInRenewalWindow) {
@@ -2708,6 +2723,37 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           if (err?.status && err.status < 500) unlState.checkoutKey = '';
           removeAutoCheckoutOverlay();
           sayUnlimited(formatUnlimitedSubscriptionError(err, 'Could not start checkout.'), true);
+          setUnlimitedBusy(false);
+        });
+      return true;
+    }
+    const walletBtn = e.target.closest('[data-unl-wallet]');
+    if (walletBtn && !walletBtn.disabled && !unlState.busy) {
+      const wallet = walletBtn.dataset.unlWallet;
+      const seats = Number(walletBtn.dataset.unlWalletSeats) || 1;
+      if (unlState.walletKey.split('|')[0] !== `${wallet}:${seats}`) {
+        unlState.walletKey = `${wallet}:${seats}|${nextIdempotencyKey()}`;
+      }
+      setUnlimitedBusy(true);
+      sayUnlimited('Opening secure checkout…');
+      createUnlimitedWalletCheckout({ wallet, seats, idempotencyKey: unlState.walletKey.split('|')[1] })
+        .then((res) => {
+          if (closed) return;
+          const url = res?.checkout_url || '';
+          if (!isSafeStripeCheckoutUrl(url)) throw new Error('Checkout returned an unexpected link. Nothing was charged.');
+          const item = unlimitedItemForMode('monthly', res?.seats || seats);
+          const purchase = { items: [item], value: item.price * item.quantity, paymentType: wallet };
+          trackBeginCheckout(purchase);
+          if (res?.session_id) savePendingPurchase({ transactionId: res.session_id, ...purchase });
+          clearPendingPlan();
+          window.location.assign(url);
+        })
+        .catch((err) => {
+          if (closed) return;
+          // After a network error or 5xx the session may exist: keep the key.
+          if (err?.status && err.status < 500) unlState.walletKey = '';
+          const off = err?.body?.error?.code === 'mode_unavailable';
+          sayUnlimited(off ? 'Alipay and WeChat Pay are not available right now. Pay by card or from your balance instead.' : formatUnlimitedSubscriptionError(err, 'Could not start checkout.'), true);
           setUnlimitedBusy(false);
         });
       return true;
@@ -3163,7 +3209,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       const idempotencyKey = pendingIdempotencyKey;
       setPlanBusy(true);
       sayPass(`Activating ${tierObj?.name || tierId}…`);
-      subscribePlan(tierId, { autoRenew: false, idempotencyKey })
+      subscribePlan(tierId, { autoRenew: false, idempotencyKey, agents: tierId === 'unlimited' ? tierObj?.agents : 0 })
         .then(async (res) => {
           pendingConfirmTierId = '';
           pendingIdempotencyKey = '';
@@ -3935,7 +3981,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     } catch {}
     if (unlParams.checkout === 'success') {
       consumePendingPurchaseAndTrack();
-      sayPass(UNLIMITED_CHECKOUT_SUCCESS_MESSAGE);
+      sayPass(unlParams.payment === 'wallet' ? UNLIMITED_WALLET_SUCCESS_MESSAGE : UNLIMITED_CHECKOUT_SUCCESS_MESSAGE);
       toast?.('Unlimited Plan checkout complete.');
       unlReturnTimers = [3000, 8000, 15000].map((ms) => setTimeout(() => {
         if (!closed) refreshAll().catch(() => {});

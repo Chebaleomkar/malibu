@@ -25,6 +25,7 @@ import {
   closeRefusedTrial,
   refusedTrialClosedMessage,
   renderUnlimitedOfferHtml,
+  unlimitedWalletPayHtml,
   unlimitedCheckoutUnavailableReason,
   unlimitedAutoCheckoutDecision,
   renderUnlimitedSubscriptionHtml,
@@ -37,6 +38,7 @@ import {
 const { extractPreservedReturnQuery, sanitizeConsoleReturnPath } = await import(
   `data:text/javascript,${encodeURIComponent(await readFile(new URL('../console/auth.js', import.meta.url), 'utf8'))}`
 );
+import { parseUnlimitedPlanSummary, resolveUnlimitedCardView } from '../console/views/balance-helpers.mjs';
 
 const ROOT = process.cwd();
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -815,7 +817,7 @@ test('with cardSubscriptionEnabled off, Plans & Billing renders exactly as befor
   assert.match(bal, /const signedOutOpts = unlimitedSignedOutOptions\(currentUnlimitedFeatures\(\), window\.location\.search, \{ inAppBrowser \}\);/);
   const handler = bal.slice(bal.indexOf('function handleUnlimitedClick'), bal.indexOf('const onRootClick'));
   const thens = handler.match(/\.then\((async )?\(res\) => \{\n\s+if \(closed\) return;/g) || [];
-  assert.equal(thens.length, 5, 'checkout, seats, cancel, resume and portal success paths check closed');
+  assert.equal(thens.length, 6, 'checkout, wallet checkout, seats, cancel, resume and portal success paths check closed');
 });
 
 test('checkout mode resolution is idempotent, so a CTA resolved once keeps its URL', () => {
@@ -1057,4 +1059,42 @@ test('Console Unlimited cards render exact 24h allowance, slow-lane pace, seat c
   const { clampSeats } = await import('../console/views/unlimited-subscription.mjs');
   assert.equal(clampSeats(5), 5);
   assert.equal(clampSeats(6), 5);
+});
+
+test('Alipay and WeChat Pay buttons: only when the catalog offers them, priced by seats, never on annual or without sign-in', () => {
+  const offer = (state) => renderUnlimitedOfferHtml({ kind: 'monthly', seats: 2, features: ALL_ON, walletEnabled: true, ...state });
+  assert.doesNotMatch(offer({ walletEnabled: false }), /data-unl-wallet/);
+  assert.match(offer({}), /data-unl-wallet="alipay" data-unl-wallet-seats="2" >Pay \$58 with Alipay 支付宝</);
+  assert.match(offer({}), /data-unl-wallet="wechat_pay" data-unl-wallet-seats="2" >Pay \$58 with WeChat Pay 微信支付</);
+  assert.match(offer({}), /does not renew automatically/);
+  assert.match(offer({ kind: 'trial' }), /data-unl-wallet-seats="1"/);
+  assert.match(offer({ busy: true }), /data-unl-wallet-seats="2" disabled/);
+  assert.doesNotMatch(offer({ kind: 'annual' }), /data-unl-wallet/);
+  assert.doesNotMatch(offer({ signInRequired: true }), /data-unl-wallet/);
+  assert.match(unlimitedWalletPayHtml({ enabled: true, seats: 3 }), /data-unl-wallet-seats="3" >Pay \$87 with Alipay 支付宝</);
+});
+
+test('the wallet payment sends only the plan, the wallet and the seats', () => {
+  const src = read('console/api.js');
+  const body = src.slice(src.indexOf('export async function createUnlimitedWalletCheckout'));
+  assert.match(body, /plan: 'unlimited', wallet, seats \}/);
+});
+
+test('the plan catalog alone turns the wallet payment on, with the seats of the current plan', () => {
+  const plan = { unlimited: { active: true, agents: 3 } };
+  assert.equal(parseUnlimitedPlanSummary(plan, { unlimited: { wallet_enabled: true } }).walletEnabled, true);
+  assert.equal(parseUnlimitedPlanSummary(plan, { unlimited: { wallet_enabled: true } }).agents, 3);
+  assert.equal(parseUnlimitedPlanSummary(plan, { unlimited: {} }).walletEnabled, false);
+  assert.equal(parseUnlimitedPlanSummary(plan, null).walletEnabled, false);
+  assert.equal(parseUnlimitedPlanSummary({}, null).agents, 1);
+  // Paying from the balance costs the same as the wallet: all seats.
+  const soon = parseUnlimitedPlanSummary({ unlimited: { active: true, agents: 2, renewable_from_utc: '2026-01-01T00:00:00Z' } }, { unlimited: { price_credits: 29_000_000, sales_enabled: true } });
+  assert.equal(soon.priceUsd, 58);
+  assert.match(resolveUnlimitedCardView(soon).ctaLabel, /Renew \(\$58 \/ 30d\)/);
+});
+
+test('the return from a wallet payment is recognised', () => {
+  assert.equal(parseUnlimitedFunnelParams('?plan=unlimited&checkout=success&payment=wallet').payment, 'wallet');
+  assert.equal(parseUnlimitedFunnelParams('?payment=other').payment, '');
+  assert.equal(new URLSearchParams(extractPreservedReturnQuery('?plan=unlimited&payment=wallet')).get('payment'), 'wallet', 'kept through sign-in');
 });
