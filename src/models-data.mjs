@@ -12,6 +12,7 @@ import { buildDemandRankMap as buildDemandRankMapBase, minPositiveRank } from '.
 import { resolvePriceComparison } from './pricing-benchmarks.mjs';
 import { formatDiscountBpsPct } from './plans-data.mjs';
 import {
+  isMediaModelEntry,
   compareModelsByDemand,
   compareModelsUncensoredFirst,
   extractLiveCapabilities,
@@ -325,6 +326,7 @@ const KNOWN_LEGACY_VENDOR_PREFIXES = new Set([
   'ricursiveai',
   'hygaard',
   'prism-ml',
+  'tencent',
 ]);
 
 const ROUTER_CANONICAL_ALIASES = Object.freeze({
@@ -568,6 +570,21 @@ export function modelFamilyLogo(itemOrSlug) {
 
 export function isTeeModelId(id) {
   return /-tee$/i.test(String(id || '').trim());
+}
+
+// Auto presets (malibu/auto, malibu/auto-coding, ...) pick another model for
+// each request, so they have no price of their own: the request is billed at
+// the rate of the model that answers.
+export function isAutoRoutingId(id) {
+  return /^(?:auto|malibu\/auto(?:-[a-z0-9-]+)?)$/i.test(String(id || '').trim());
+}
+
+// Badge for a row with no discount against an official price.
+export function neutralPriceLabel(item) {
+  if (isAutoRoutingId(item.id)) return 'Varies by model';
+  if (item.freeAccess && !item.price) return 'Free';
+  if (item.tee) return 'NVIDIA TEE';
+  return item.kind === 'uncensored' ? 'Uncensored' : 'Direct rate';
 }
 
 export function consoleTryHref(itemOrId) {
@@ -1329,6 +1346,30 @@ export function buildPricingCatalog({ routability, routerStats, rateCard, liveMo
   pricedItems.sort(compareModelsByDemand);
 
   return pricedItems;
+}
+
+// The live text model behind a /models/<slug>/ page that has no listed price
+// (Auto, free models), or null. Matches ids in the /v1/models feed only, never
+// aliases, so it cannot stand in for a priced or media model.
+export function findUnpricedLiveModel(feeds, slug) {
+  const data = feeds.liveModels?.data;
+  const raw = String(slug || '').trim().toLowerCase();
+  if (!raw || !Array.isArray(data)) return null;
+  const idOf = (entry) => String(entry?.id || '').trim().toLowerCase();
+  const matches = data.filter((entry) => idOf(entry)
+    && !isMediaModelEntry(entry)
+    && (idOf(entry) === raw || modelPageSlug(idOf(entry)) === raw));
+  const entry = matches.find((e) => idOf(e) === raw)
+    || matches.find((e) => idOf(e) === `malibu/${raw}`)
+    || matches[0];
+  if (!entry) return null;
+  const id = idOf(entry);
+  const items = buildUnifiedCatalog({ ...feeds, includeOffline: false });
+  const item = items.find((it) => it.id.toLowerCase() === id)
+    || items.find((it) => it.id.toLowerCase() === canonicalCatalogId(id));
+  if (!item || item.mediaStudio || item.modality !== 'text') return null;
+  // From this entry itself: catalog matching also goes through aliases.
+  return { ...item, freeAccess: parseFreeAccess(entry) };
 }
 
 export function unifiedModelMatchesFilter(item, filter = 'all', query = '', liveOnly = false) {
