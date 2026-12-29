@@ -1077,7 +1077,21 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   // while an Unlimited Plan is active; hidden if the API lacks the route.
   const busyMount = el('unlimited-busy');
   const busyPanel = busyMount
-    ? createBusyBehaviorPanel(busyMount, { load: getUnlimitedBusyBehavior, save: updateUnlimitedBusyBehavior })
+    ? createBusyBehaviorPanel(busyMount, {
+      load: getUnlimitedBusyBehavior,
+      save: updateUnlimitedBusyBehavior,
+      // The long-wait email links here with ?action=unlimited-overflow.
+      onShown: () => {
+        if (unlParams.action !== 'unlimited-overflow') return;
+        busyMount.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        // Coming back to this view does not scroll again.
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('action');
+          window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+        } catch { /* address bar update is best effort */ }
+      },
+    })
     : null;
   // Unlimited card subscriptions. Everything below that reads unl* is inert
   // while unlFeatures.cardSubscriptionEnabled is false (today's production).
@@ -1531,7 +1545,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     lastPlan = planData;
     panel.hidden = false;
     const unlContext = currentUnlimitedContext();
-    if (forKey === loadKey()) busyPanel?.update({ active: parseUnlimitedPlanSummary(planData, lastPlanCatalog).active, key: forKey });
+    if (forKey === loadKey()) {
+      const { active, slowLane } = parseUnlimitedPlanSummary(planData, lastPlanCatalog);
+      busyPanel?.update({ active, slowLane, key: forKey });
+    }
     paintUsdcHint();
 
     const planSummary = parsePlanSummary(planData);

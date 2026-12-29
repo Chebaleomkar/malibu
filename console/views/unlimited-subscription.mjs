@@ -101,7 +101,9 @@ export function parseUnlimitedFunnelParams(search = '', { maxSeats = PRICING.max
   const seats = /^[1-9][0-9]?$/.test(seatsRaw) ? clampSeats(seatsRaw, maxSeats) : 1;
   const srcRaw = get('src');
   const src = /^[a-z0-9][a-z0-9._-]{0,47}$/.test(srcRaw) ? srcRaw : '';
-  const action = get('action') === 'cancel-unlimited' ? 'cancel-unlimited' : '';
+  const actionRaw = get('action');
+  // unlimited-overflow: the long-wait email links to the busy-behavior panel.
+  const action = actionRaw === 'cancel-unlimited' || actionRaw === 'unlimited-overflow' ? actionRaw : '';
   const checkoutRaw = get('checkout');
   const checkout = checkoutRaw === 'success' || checkoutRaw === 'cancel' ? checkoutRaw : '';
   const go = get('go') === 'checkout' ? 'checkout' : '';
