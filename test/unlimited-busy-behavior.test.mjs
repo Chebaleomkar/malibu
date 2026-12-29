@@ -245,7 +245,8 @@ test('wiring: api helpers, balance mount next to the Unlimited card, no browser 
   const bal = read('console/views/balance.js');
   assert.match(bal, /data-unlimited-wrap>.*<\/div>\n\s*<section class="unl-busy" data-unlimited-busy/);
   assert.match(bal, /const \{ active, slowLane \} = parseUnlimitedPlanSummary\(planData, lastPlanCatalog\);\n\s*busyPanel\?\.update\(\{ active, slowLane, key: forKey \}\)/);
-  assert.match(bal, /unlParams\.action === 'unlimited-overflow'\) busyMount\.scrollIntoView/);
+  assert.match(bal, /unlParams\.action !== 'unlimited-overflow'\) return;\n\s*busyMount\.scrollIntoView[\s\S]{0,250}searchParams\.delete\('action'\)/);
+  assert.match(read('console/views/unlimited-busy-behavior.mjs'), /for \(const attr of \['data-busy-use-credits'/);
   assert.match(bal, /busyPanel\?\.destroy\(\)/);
   const mod = read('console/views/unlimited-busy-behavior.mjs');
   assert.doesNotMatch(mod, /\b(alert|confirm|prompt)\(/);

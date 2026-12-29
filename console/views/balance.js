@@ -1080,7 +1080,14 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       save: updateUnlimitedBusyBehavior,
       // The long-wait email links here with ?action=unlimited-overflow.
       onShown: () => {
-        if (unlParams.action === 'unlimited-overflow') busyMount.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        if (unlParams.action !== 'unlimited-overflow') return;
+        busyMount.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        // Coming back to this view does not scroll again.
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('action');
+          window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+        } catch { /* address bar update is best effort */ }
       },
     })
     : null;

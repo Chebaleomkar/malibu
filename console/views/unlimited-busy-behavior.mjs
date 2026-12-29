@@ -201,7 +201,7 @@ export function createBusyBehaviorPanel(mount, api) {
   function focusId(node) {
     if (!node || !mount.contains(node)) return '';
     if (node.matches?.('[data-busy-choice]')) return `[data-busy-choice][value="${node.value}"]`;
-    for (const attr of ['data-busy-slow-lane', 'data-busy-save', 'data-busy-cancel', 'data-busy-retry']) {
+    for (const attr of ['data-busy-use-credits', 'data-busy-slow-lane', 'data-busy-save', 'data-busy-cancel', 'data-busy-retry']) {
       if (node.hasAttribute?.(attr)) return `[${attr}]`;
     }
     return '';
