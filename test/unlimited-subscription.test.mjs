@@ -38,7 +38,7 @@ import {
 const { extractPreservedReturnQuery, sanitizeConsoleReturnPath } = await import(
   `data:text/javascript,${encodeURIComponent(await readFile(new URL('../console/auth.js', import.meta.url), 'utf8'))}`
 );
-import { parseUnlimitedPlanSummary } from '../console/views/balance-helpers.mjs';
+import { parseUnlimitedPlanSummary, resolveUnlimitedCardView } from '../console/views/balance-helpers.mjs';
 
 const ROOT = process.cwd();
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -1087,6 +1087,10 @@ test('the plan catalog alone turns the wallet payment on, with the seats of the 
   assert.equal(parseUnlimitedPlanSummary(plan, { unlimited: {} }).walletEnabled, false);
   assert.equal(parseUnlimitedPlanSummary(plan, null).walletEnabled, false);
   assert.equal(parseUnlimitedPlanSummary({}, null).agents, 1);
+  // Paying from the balance costs the same as the wallet: all seats.
+  const soon = parseUnlimitedPlanSummary({ unlimited: { active: true, agents: 2, renewable_from_utc: '2026-01-01T00:00:00Z' } }, { unlimited: { price_credits: 29_000_000, sales_enabled: true } });
+  assert.equal(soon.priceUsd, 58);
+  assert.match(resolveUnlimitedCardView(soon).ctaLabel, /Renew \(\$58 \/ 30d\)/);
 });
 
 test('the return from a wallet payment is recognised', () => {

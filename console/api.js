@@ -433,7 +433,7 @@ export async function subscribePlan(tier, options = {}) {
       ...authHeaders(),
       ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
-    body: JSON.stringify({ tier, auto_renew: Boolean(autoRenew) }),
+    body: JSON.stringify({ tier, auto_renew: Boolean(autoRenew), ...(opts.agents > 0 ? { agents: opts.agents } : {}) }),
   });
   const j = await readJSON(r);
   if (!r.ok) throwGatewayError(r, j, 'Could not activate plan.');

@@ -1044,7 +1044,9 @@ export function parseUnlimitedPlanSummary(planData, catalog = null, nowMs = Date
   const cat = catalog?.unlimited || {};
   const active = Boolean(raw.active);
   const priceCredits = Number(cat.price_credits ?? UNLIMITED_PLAN.priceCredits);
-  const priceUsd = Number.isFinite(priceCredits) && priceCredits > 0 ? priceCredits / 1_000_000 : UNLIMITED_PLAN.priceUsd;
+  // A renewal keeps the seats of the current plan, so it costs all of them.
+  const agents = active ? Math.max(1, Math.floor(Number(raw.agents) || 1)) : 1;
+  const priceUsd = agents * (Number.isFinite(priceCredits) && priceCredits > 0 ? priceCredits / 1_000_000 : UNLIMITED_PLAN.priceUsd);
   // 0 (or absent) means the plan has no monthly token cap.
   const fairUseLimit = Math.max(0, Number(raw.fair_use_units_per_period ?? UNLIMITED_PLAN.fairUseUnitsPerPeriod) || 0);
   const fairUseUnits = Math.max(0, Number(raw.fair_use_units ?? 0) || 0);
@@ -1115,7 +1117,7 @@ export function parseUnlimitedPlanSummary(planData, catalog = null, nowMs = Date
     salesEnabled,
     soldOut,
     walletEnabled: hasCatalog && cat.wallet_enabled === true,
-    agents: Math.max(1, Math.floor(Number(raw.agents) || 1)),
+    agents,
   };
 }
 

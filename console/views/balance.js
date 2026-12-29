@@ -1227,6 +1227,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       return {
         ...UNLIMITED_PLAN,
         priceUsd: u.priceUsd,
+        agents: u.agents,
         durationDays: u.durationDays,
         model: u.model,
         maxConcurrentSlots: u.maxConcurrentSlots,
@@ -1735,7 +1736,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           </div>
         </div>
         ${ctaDisabled || stripeMeta.accountDisabled || unlimitedOfferNeedsSignIn(lastBalance) ? '' : unlimitedWalletPayHtml({
-          enabled: u.walletEnabled, seats: u.active ? u.agents : 1, disabled: unlState.busy,
+          enabled: u.walletEnabled, seats: u.agents, disabled: unlState.busy,
         })}
         ${usageHtml}
       </div>`;
@@ -2259,6 +2260,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         const reqMemberStatus = requestedPlanId !== 'unlimited'
           ? parseMemberTierStatus(planRes.value, memberCatalogFor(planRes.value))
           : null;
+        // Back from a wallet payment, or from its reminder: never ask for a
+        // deposit unless the buyer picks paying from the balance.
+        const unlWalletFlow = reqTier?.id === 'unlimited' && unlParams.payment === 'wallet'
+          && !unlState.balanceIntent && pendingConfirmTierId !== 'unlimited';
         // A card subscription renews through Stripe: never open the
         // balance-renewal bar for it (its card shows status and cancel).
         const unlHasCardSub = reqTier?.id === 'unlimited'
@@ -2267,7 +2272,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           // paintUnlimitedSubscriptionCard shows the offer (terms + checkout,
           // nothing charged until clicked) or, for a card subscriber, the
           // manage card (status, portal, cancel; no checkout button).
-          sayPass('');
+          if (!unlWalletFlow) sayPass('');
+        } else if (unlWalletFlow) {
+          // Keep the message about the payment.
         } else if (reqTier?.id === 'unlimited') {
           const u = parseUnlimitedPlanSummary(planRes.value, lastPlanCatalog);
           if (u.active && !u.isInRenewalWindow) {
@@ -3202,7 +3209,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       const idempotencyKey = pendingIdempotencyKey;
       setPlanBusy(true);
       sayPass(`Activating ${tierObj?.name || tierId}…`);
-      subscribePlan(tierId, { autoRenew: false, idempotencyKey })
+      subscribePlan(tierId, { autoRenew: false, idempotencyKey, agents: tierId === 'unlimited' ? tierObj?.agents : 0 })
         .then(async (res) => {
           pendingConfirmTierId = '';
           pendingIdempotencyKey = '';

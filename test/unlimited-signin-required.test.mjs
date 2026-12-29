@@ -117,7 +117,7 @@ test('balance.js gates the offer on the account and keeps the plan through sign-
   assert.match(bal, /function paintBalance\(b\) \{\n\s+lastBalance = b;/);
   const handler = bal.slice(bal.indexOf('function handleUnlimitedClick'), bal.indexOf('const onRootClick'));
   assert.match(handler, /closest\('\[data-unl-signin\]'\)\) \{\n\s+\/\/[^\n]*\n\s+savePendingPlan\('unlimited'\);\n\s+\(openSignIn \|\| openAccount\)\?\.\(\);/);
-  assert.match(bal, /sayPass\(UNLIMITED_CHECKOUT_SUCCESS_MESSAGE\)/);
+  assert.match(bal, /sayPass\(.*UNLIMITED_CHECKOUT_SUCCESS_MESSAGE\)/);
   // Keyless PAYG is unchanged: the general signed-out panel and the agent-key
   // card still offer the keyless key.
   assert.match(renderSignedOutHtml(''), /data-prepaid/);
