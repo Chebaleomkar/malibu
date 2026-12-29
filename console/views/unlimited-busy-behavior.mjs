@@ -97,7 +97,9 @@ function esc(s) {
 
 /**
  * Panel markup. state: { status: 'ready' | 'error', saved, draft, saving,
- * message, messageKind: '' | 'ok' | 'err' }.
+ * message, messageKind: '' | 'ok' | 'err', slowLane }. While the account is in
+ * the slow lane without slow-lane overflow, a tip offers to select it; the
+ * inline confirm still has to be accepted before anything bills.
  */
 export function renderBusyBehaviorHtml(state) {
   if (!state || state.status === 'hidden' || state.status === 'loading') return '';
@@ -116,6 +118,10 @@ export function renderBusyBehaviorHtml(state) {
   const confirm = dirty && busyChangeNeedsConfirm(saved, draft);
   const disabled = saving ? ' disabled' : '';
   const isOverflow = draft.busyBehavior === 'payg_overflow';
+
+  const offer = !(draft.busyBehavior === 'payg_overflow' && draft.slowLaneOverflow);
+  const tip = state.slowLane && !saved.slowLaneOverflow ? `
+    <p class="unl-busy-tip" data-busy-tip><strong>You are in the slow lane.</strong> To skip its waits, run delayed requests on your PAYG credits at standard rates.${offer ? ` <button type="button" class="unl-link-btn" data-busy-use-credits${disabled}>Use credits in the slow lane</button>` : ''}</p>` : '';
 
   const options = OPTIONS.map((o) => {
     const checked = draft.busyBehavior === o.value;
@@ -163,7 +169,7 @@ export function renderBusyBehaviorHtml(state) {
     ? ' Overflow responses carry <code>X-Malibu-Billing-Mode: payg_overflow</code> and show as PAYG overflow in Activity.'
     : '';
   const msgClass = state.messageKind === 'err' ? ' err' : (state.messageKind === 'ok' ? ' ok' : '');
-  return `${head}
+  return `${head}${tip}
     <div class="unl-busy-options" role="radiogroup" aria-labelledby="unl-busy-title"${saving ? ' aria-busy="true"' : ''}>${options}
     </div>${slowLane}${actions}
     <p class="hint unl-busy-note">An explicit <code>X-Wait-For-Slot</code> request header overrides this setting.${overflowNote}</p>
@@ -172,8 +178,9 @@ export function renderBusyBehaviorHtml(state) {
 
 /**
  * Wires the panel into `mount`. api: { load(): Promise<body>, save(body):
- * Promise<body> }. Call update({ active, key }) after each plan answer and
- * destroy() when the view closes.
+ * Promise<body>, onShown?() }; onShown runs once, when the settings first show.
+ * Call update({ active, key, slowLane }) after each plan answer and destroy()
+ * when the view closes.
  */
 export function createBusyBehaviorPanel(mount, api) {
   const state = {
@@ -183,8 +190,10 @@ export function createBusyBehaviorPanel(mount, api) {
     saving: false,
     message: '',
     messageKind: '',
+    slowLane: false,
   };
   let active = false;
+  let shown = false;
   let loadedKey = null;
   let gen = 0;
   let destroyed = false;
@@ -209,6 +218,10 @@ export function createBusyBehaviorPanel(mount, api) {
       const target = mount.querySelector(keep)
         || (keep.startsWith('[data-busy-choice]') ? null : mount.querySelector('[data-busy-choice]:checked'));
       target?.focus?.({ preventScroll: true });
+    }
+    if (visible && !shown) {
+      shown = true;
+      api.onShown?.();
     }
   }
 
@@ -290,7 +303,15 @@ export function createBusyBehaviorPanel(mount, api) {
     }
   }
 
+  function useCredits() {
+    if (state.saving) return;
+    state.draft = { busyBehavior: 'payg_overflow', slowLaneOverflow: true };
+    say('');
+    render('[data-busy-choice][value="payg_overflow"]');
+  }
+
   function onClick(e) {
+    if (e.target.closest?.('[data-busy-use-credits]')) { useCredits(); return; }
     if (e.target.closest?.('[data-busy-save]')) { save(); return; }
     if (e.target.closest?.('[data-busy-cancel]')) { cancel(); return; }
     if (e.target.closest?.('[data-busy-retry]')) { load(); }
@@ -308,9 +329,10 @@ export function createBusyBehaviorPanel(mount, api) {
   mount.addEventListener('keydown', onKeyDown);
 
   return {
-    update({ active: isActive, key = '' } = {}) {
+    update({ active: isActive, key = '', slowLane = false } = {}) {
       if (destroyed) return;
       active = Boolean(isActive);
+      state.slowLane = Boolean(slowLane);
       if (!active) { render(); return; }
       if (loadedKey !== key) {
         loadedKey = key;

@@ -52,7 +52,7 @@ const RETURN_PARAM_RULES = {
   payment: (v) => (v === 'crypto' || v === 'card' || v === 'wallet' ? v : ''),
   seats: (v) => (/^[1-9][0-9]?$/.test(v) ? v : ''),
   src: (v) => (/^[a-z0-9][a-z0-9._-]{0,47}$/.test(v) ? v : ''),
-  action: (v) => (v === 'cancel-unlimited' ? v : ''),
+  action: (v) => (v === 'cancel-unlimited' || v === 'unlimited-overflow' ? v : ''),
   checkout: (v) => (v === 'success' || v === 'cancel' ? v : ''),
   go: (v) => (v === 'checkout' ? v : ''),
   intent: (v) => (v === 'payg' || v === 'plans' || v === 'unlimited' ? v : ''),

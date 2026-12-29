@@ -130,6 +130,8 @@ test('sign-in keeps the Unlimited funnel params and drops malformed values', () 
   assert.equal(kept.get('seats'), '2');
   assert.equal(kept.get('src'), 'vs-baudwell');
   assert.equal(kept.get('action'), 'cancel-unlimited');
+  assert.equal(extractPreservedReturnQuery('?action=unlimited-overflow').includes('action=unlimited-overflow'), true);
+  assert.equal(parseUnlimitedFunnelParams('?action=unlimited-overflow').action, 'unlimited-overflow');
 
   const bad = new URLSearchParams(extractPreservedReturnQuery(
     '?plan=unlimited&mode=evil&billing=weekly&payment=wire&seats=0&src=%3Cscript%3E&action=delete-account&return=https://evil.example',

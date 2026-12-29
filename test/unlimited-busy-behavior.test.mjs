@@ -185,6 +185,44 @@ test('panel: a 403 from a restricted key leaves the saved setting and explains w
   assert.equal(mount.hidden, false);
 });
 
+test('slow-lane tip: shown only in the slow lane without slow-lane overflow', () => {
+  const wait = { busyBehavior: 'wait', slowLaneOverflow: false };
+  const slots = { busyBehavior: 'payg_overflow', slowLaneOverflow: false };
+  const slow = { busyBehavior: 'payg_overflow', slowLaneOverflow: true };
+  const html = (saved, extra = {}) => renderBusyBehaviorHtml({ status: 'ready', saved, draft: saved, slowLane: true, ...extra });
+  assert.match(html(wait), /You are in the slow lane\..*on your PAYG credits at standard rates/);
+  assert.match(html(slots), /data-busy-use-credits/);
+  assert.doesNotMatch(html(slow), /data-busy-tip/);
+  assert.doesNotMatch(html(wait, { slowLane: false }), /data-busy-tip/);
+  // Once selected, the tip stays without its button until saved.
+  assert.match(html(wait, { draft: slow }), /data-busy-tip/);
+  assert.doesNotMatch(html(wait, { draft: slow }), /data-busy-use-credits/);
+  assert.equal(/[—–]/.test(html(wait)), false);
+});
+
+test('slow-lane tip: its button selects the setting and still needs the confirm', async () => {
+  const mount = fakeMount();
+  const puts = [];
+  let shown = 0;
+  const panel = createBusyBehaviorPanel(mount, {
+    load: async () => ({ busy_behavior: 'wait', slow_lane_overflow: false }),
+    save: async (body) => { puts.push(body); return body; },
+    onShown: () => { shown += 1; },
+  });
+  panel.update({ active: true, key: 'k1', slowLane: true });
+  assert.equal(shown, 0, 'not before the settings load');
+  await tick();
+  mount.fire('click', button('data-busy-use-credits'));
+  assert.equal(puts.length, 0);
+  assert.match(mount.innerHTML, /or the slow lane paces a request/);
+  mount.fire('click', button('data-busy-save'));
+  await tick();
+  assert.deepEqual(puts, [{ busy_behavior: 'payg_overflow', slow_lane_overflow: true }]);
+  assert.doesNotMatch(mount.innerHTML, /data-busy-tip/);
+  panel.update({ active: true, key: 'k1', slowLane: false });
+  assert.equal(shown, 1);
+});
+
 test('activity: payg_overflow rows get a PAYG overflow label and CSV column', () => {
   assert.equal(activityBillingModeLabel({ billing_mode: 'payg_overflow' }), 'PAYG overflow');
   assert.equal(activityBillingModeLabel({ billing_mode: null }), '');
@@ -206,7 +244,8 @@ test('wiring: api helpers, balance mount next to the Unlimited card, no browser 
   assert.match(api, /\/v1\/plans\/unlimited\/busy-behavior`, \{\n    method: 'PUT'/);
   const bal = read('console/views/balance.js');
   assert.match(bal, /data-unlimited-wrap>.*<\/div>\n\s*<section class="unl-busy" data-unlimited-busy/);
-  assert.match(bal, /busyPanel\?\.update\(\{ active: parseUnlimitedPlanSummary\(planData, lastPlanCatalog\)\.active/);
+  assert.match(bal, /const \{ active, slowLane \} = parseUnlimitedPlanSummary\(planData, lastPlanCatalog\);\n\s*busyPanel\?\.update\(\{ active, slowLane, key: forKey \}\)/);
+  assert.match(bal, /unlParams\.action === 'unlimited-overflow'\) busyMount\.scrollIntoView/);
   assert.match(bal, /busyPanel\?\.destroy\(\)/);
   const mod = read('console/views/unlimited-busy-behavior.mjs');
   assert.doesNotMatch(mod, /\b(alert|confirm|prompt)\(/);
