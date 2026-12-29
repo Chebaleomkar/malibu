@@ -151,8 +151,10 @@ test('Withdraw card shows only for accounts with a node, a balance, a bound wall
   assert.equal(balanceJs.match(/data-payouts-only>/g)?.length, 3);
   assert.match(balanceJs, /\[data-payouts-only\]'\)\.forEach\(\(node\) => \{ node\.hidden = !payoutsEnabled; \}\)/);
   // The row is closed by default, so asking for it opens it.
-  assert.equal(balanceJs.match(/el\('withdraw-panel'\)\.open = true;/g)?.length, 2);
-  assert.match(balanceJs, /if \(hasActivity\) withdrawShown = true;/);
+  assert.equal(balanceJs.match(/el\('withdraw-panel'\)\.open = true;/g)?.length, 3);
+  assert.match(balanceJs, /if \(hasActivity \|\| openWithdraw\) withdrawShown = true;/);
+  // The affiliate payout button opens the closed row.
+  assert.match(readFileSync(new URL('../console/views/affiliates.js', import.meta.url), 'utf8'), /requestOpenWithdraw\(\);\s*navigate\?\.\('balance'\);/);
   assert.doesNotMatch(balanceJs, /Which balance is spent first/);
   assert.equal(shouldShowPayoutLoadError({ withdrawShown: false, hasSummaryActivity: false }), false);
   assert.equal(shouldShowPayoutLoadError({ withdrawShown: true, hasSummaryActivity: false }), true);

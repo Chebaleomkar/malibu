@@ -456,7 +456,7 @@ const WALLET_METHODS = Object.freeze(['alipay', 'wechat_pay']);
  * sets, not the buyer.
  */
 export function unlimitedPayMethods({
-  kind = 'monthly', withCard = true, walletEnabled = false, cryptoEnabled = false, tronEnabled = false,
+  kind = 'monthly', withCard = true, walletEnabled = false, cryptoEnabled = false, baseEnabled = true, tronEnabled = false,
   stripeTopup = false, balanceUsd = 0, balanceSeats = 1, cardsDisabled = false, phone = false,
 } = {}) {
   const once = '30 days, no renewal';
@@ -475,7 +475,7 @@ export function unlimitedPayMethods({
       rows.push({ id: 'balance', name: 'Your balance', note: `${formatCentsUsd(Math.floor(Number(balanceUsd) * 100))} ready to use`, tag: once });
     } else {
       if (stripeTopup && !walletEnabled && !cardsDisabled) rows.push({ id: 'stripe_card', name: 'Alipay or WeChat Pay', note: 'On the Stripe page, added to your balance first', tag: once });
-      rows.push({ id: 'base_usdc', name: 'USDC', note: 'On the Base network, added to your balance first', tag: once });
+      if (baseEnabled) rows.push({ id: 'base_usdc', name: 'USDC', note: 'On the Base network, added to your balance first', tag: once });
       if (tronEnabled) rows.push({ id: 'tron_trc20', name: 'USDT', note: 'On the Tron network, added to your balance first', tag: once });
     }
   }
@@ -525,7 +525,7 @@ export const UNLIMITED_ONCE_TERMS = 'One payment for 30 days. It does not renew 
  * The buy card while the account has no card subscription.
  * state: { kind, seats, note, features, busy, highlighted, unavailableReason,
  *          signInRequired, inAppBrowser, trialCardRefused, method,
- *          walletEnabled, tronEnabled, stripeTopup, balanceUsd, cardsDisabled,
+ *          walletEnabled, baseEnabled, tronEnabled, stripeTopup, balanceUsd, cardsDisabled,
  *          saleClosed, phone }
  * signInRequired (a key with no recoverable login) swaps every way to pay for
  * a "Sign in to subscribe" button.
@@ -537,6 +537,7 @@ export function renderUnlimitedOfferHtml(state = {}) {
     kind,
     walletEnabled: state.walletEnabled,
     cryptoEnabled: f.cryptoPayEnabled,
+    baseEnabled: state.baseEnabled,
     tronEnabled: state.tronEnabled,
     stripeTopup: state.stripeTopup,
     balanceUsd: state.balanceUsd,
@@ -588,6 +589,11 @@ export function renderUnlimitedOfferHtml(state = {}) {
         <button type="button" class="unl-start-btn" data-unl-kind="monthly" aria-pressed="${kind !== 'trial'}"><b>${money(PRICING.monthlyUsd)}</b><span>${esc(paidWith)}</span></button>
       </div>` : '';
 
+  // Money already on the balance must not be missed behind the $1 day.
+  const fromBalanceHtml = kind === 'trial' && f.cryptoPayEnabled && !state.signInRequired && !state.saleClosed && Number(state.balanceUsd) >= PRICING.monthlyUsd
+    ? `<p class="hint">You have ${formatCentsUsd(Math.floor(Number(state.balanceUsd) * 100))} on your balance. <button type="button" class="unl-link-btn" data-unl-kind="monthly" data-unl-from-balance ${state.busy ? 'disabled' : ''}>Use ${money(PRICING.monthlyUsd)} of it for 30 days</button></p>`
+    : '';
+
   let promoHtml = '';
   if (!state.signInRequired && promo && byCard) {
     if (kind === 'trial') {
@@ -630,6 +636,7 @@ export function renderUnlimitedOfferHtml(state = {}) {
         <details class="unl-specs"><summary>What is included</summary><p class="pass-unlimited-sub">${PRICING.concurrentStreamsPerSeat} concurrent streams per seat, stackable up to ${PRICING.maxSeats} seats (${money(PRICING.monthlyUsd * PRICING.maxSeats)}/mo) on one account, with no 5-hour or weekly resets. Each seat includes ${formatUnits(PRICING.fairUseUnitsPerDay)} weighted full-speed units per rolling 24 hours (1x output and reasoning, 0.25x uncached input, 0.005x cached input), then runs in a server-side queued slow lane (${formatUnits(PRICING.slowLaneStartUnitsPerHour)} to ${formatUnits(PRICING.slowLaneFloorUnitsPerHour)} units/hr per seat) with retryable HTTP 429 (Retry-After + X-Should-Retry: true) if heavy sustained MAX-reasoning load exceeds the buffer.${unlimitedImageInputNote({ ...UNLIMITED_FUNNEL_CONFIG.features, ...f })} <a href="/unlimited/" class="pass-unlimited-link">Plan details ↗</a></p></details>
         ${startHtml}
         ${state.signInRequired ? '' : unlimitedPayListHtml(methods, method, { disabled: state.busy })}
+        ${fromBalanceHtml}
         ${kind === 'trial' ? '' : `<div class="unl-offer-controls">
           ${billingToggle}
           ${byCard || byWallet ? seatStepperHtml({ seats, disabled: state.busy }) : `<span class="unl-seats-meta">1 seat, ${PRICING.concurrentStreamsPerSeat} concurrent streams</span>`}

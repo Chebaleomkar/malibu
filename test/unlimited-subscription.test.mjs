@@ -904,7 +904,31 @@ test('pay-from-balance keeps the deposit-then-confirm flow when card checkout is
   const click = balance.slice(start, balance.indexOf('computeShortfallUsd(tierObj.priceUsd', start));
   assert.match(click, /if \(tierId === UNLIMITED_PLAN\.id\) unlState\.balanceIntent = true;/);
   // The intent lasts only until the pending plan is consumed or dropped.
-  assert.match(balance, /if \(!keepPending\) \{\s*prefilledPlanShortfallKey = '';\s*unlState\.balanceIntent = false;\s*clearRequestedPlan\(\);/);
+  assert.match(balance, /if \(!keepPending\) \{[^}]*prefilledPlanShortfallKey = '';\s*unlState\.balanceIntent = false;\s*clearRequestedPlan\(\);/);
+  // A reload while the money is on its way, or before confirming, resumes it.
+  assert.match(balance, /const rail = takeUnlimitedRail\(\);[\s\S]{0,400}?fromStorage === UNLIMITED_PLAN\.id[\s\S]{0,200}?unlState\.balanceIntent = true;/);
+  assert.match(balance, /saveUnlimitedRail\(passRail\);/);
+  assert.match(balance, /if \(toConfirm\) \{[\s\S]{0,200}?savePendingPlan\(UNLIMITED_PLAN\.id\);\s*saveUnlimitedRail\('balance'\);/);
+  assert.match(balance, /setInterval\(checkForDeposit, 20_000\)/);
+  assert.match(balance, /clearInterval\(depositTimer\)/);
+});
+
+test('the confirm bar asks for the network minimum and never for a second payment', () => {
+  const balance = read('console/views/balance.js');
+  const bar = balance.slice(balance.indexOf('const settling = '), balance.indexOf('submitBtn.hidden = !mode.showConfirm;'));
+  assert.match(bar, /Add \$\{formatUsd\(picked\.amountUsd\)\} below\./);
+  assert.match(bar, /picked\.note/);
+  assert.match(bar, /\(settling \|\| picked \? \[\] : railActions\)/);
+  assert.match(bar, /settling \|\| picked \|\| stripeSuccessPending/, 'a refresh button is always there');
+});
+
+test('money already on the balance is offered beside the $1 day', () => {
+  const offer = (o) => renderUnlimitedOfferHtml({ kind: 'trial', features: ALL_ON, balanceUsd: 40, ...o });
+  assert.match(offer({}), /You have \$40(?:\.00)? on your balance\.[^<]*<button[^>]*data-unl-kind="monthly" data-unl-from-balance/);
+  for (const o of [{ balanceUsd: 28.99 }, { signInRequired: true }, { saleClosed: true }, { kind: 'monthly' }]) {
+    assert.doesNotMatch(offer(o), /data-unl-from-balance/, JSON.stringify(o));
+  }
+  assert.ok(!unlimitedPayMethods({ cryptoEnabled: true, baseEnabled: false }).some((m) => m.id === 'base_usdc'), 'Base off hides USDC');
 });
 
 test('an account with more seats than the funnel sells shows no unprompted change', async () => {

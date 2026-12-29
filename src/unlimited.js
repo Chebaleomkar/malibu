@@ -326,6 +326,13 @@ function initBillingToggle(visitSrc) {
   const syncAllLinks = () => {
     if (proCtaEl) proCtaEl.href = resolveCheckoutHref('pro', hrefOpts());
 
+    // A promo code turns the $1 button into the $29 one: one button is enough.
+    const oneButton = Boolean(activePromo) || !FEATURES.trialEnabled;
+    document.querySelectorAll('[data-checkout-mode="choose"]').forEach((link) => {
+      if (link !== skipEl) link.hidden = oneButton;
+    });
+    document.querySelectorAll('.unl-hero-micro').forEach((lines) => { lines.hidden = Boolean(activePromo); });
+
     document.querySelectorAll('[data-checkout-mode]').forEach((link) => {
       if (link === ctaEl) return;
       const asked = link.dataset.checkoutMode || 'trial';
