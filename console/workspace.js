@@ -1,6 +1,8 @@
 import * as dashboard from './views/dashboard.js';
 import * as models from './views/models.js';
 import * as balance from './views/balance.js';
+import * as unlimited from './views/unlimited.js';
+import { isUnlimitedDeepLink } from './views/unlimited-subscription.mjs';
 import * as affiliates from './views/affiliates.js';
 import * as partner from './views/partner.js';
 import * as keys from './views/keys.js';
@@ -22,6 +24,7 @@ const VIEWS = {
   models,
   images,
   videos,
+  unlimited,
   balance,
   affiliates,
   referrals: affiliates,
@@ -186,6 +189,35 @@ export function createWorkspace({
         close();
         return;
       }
+      if (btn.hasAttribute('data-rail-unlimited') && btn.href) {
+        try {
+          const u = new URL(btn.href, location.origin);
+          if (u.search) {
+            const merged = new URLSearchParams(location.search);
+            for (const k of ['mode', 'billing', 'payment', 'go', 'checkout']) merged.delete(k);
+            u.searchParams.forEach((v, k) => merged.set(k, v));
+            history.replaceState({}, '', `${location.pathname}?${merged.toString()}`);
+          }
+        } catch {}
+      } else if (id !== 'unlimited') {
+        try {
+          const cleaned = new URLSearchParams(location.search);
+          let changed = false;
+          if (cleaned.get('plan')?.toLowerCase() === 'unlimited') { cleaned.delete('plan'); changed = true; }
+          if (cleaned.get('mode')?.toLowerCase() === 'trial') { cleaned.delete('mode'); changed = true; }
+          for (const k of ['billing', 'payment', 'go', 'checkout']) {
+            if (cleaned.has(k)) { cleaned.delete(k); changed = true; }
+          }
+          if (cleaned.has('src') && (activeView === 'unlimited' || cleaned.get('src') === 'console-sidebar')) {
+            cleaned.delete('src');
+            changed = true;
+          }
+          if (changed) {
+            const qs = cleaned.toString();
+            history.replaceState({}, '', qs ? `${location.pathname}?${qs}` : location.pathname);
+          }
+        } catch {}
+      }
       open(id);
     });
   });
@@ -199,8 +231,11 @@ export function createWorkspace({
     || params.has('demo')
     || params.get('embed') === '1';
 
-  if (viewParam && (VIEWS[viewParam] || GROUPS[viewParam])) open(viewParam);
+  const initialUnlimitedDeepLink = isUnlimitedDeepLink(location.search);
+  if (viewParam === 'balance' && initialUnlimitedDeepLink) open('unlimited');
+  else if (viewParam && (VIEWS[viewParam] || GROUPS[viewParam])) open(viewParam);
   else if (wantsChat) close();
+  else if (initialUnlimitedDeepLink) open('unlimited');
   else if (params.has('plan')) open('balance');
   else open('dashboard');
 
