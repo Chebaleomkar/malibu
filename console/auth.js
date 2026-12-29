@@ -49,7 +49,7 @@ export function normalizePlanId(raw) {
 const RETURN_PARAM_RULES = {
   plan: (v) => normalizePlanId(v),
   billing: (v) => (v === 'monthly' || v === 'annual' ? v : ''),
-  payment: (v) => (v === 'crypto' || v === 'card' ? v : ''),
+  payment: (v) => (v === 'crypto' || v === 'card' || v === 'wallet' ? v : ''),
   seats: (v) => (/^[1-9][0-9]?$/.test(v) ? v : ''),
   src: (v) => (/^[a-z0-9][a-z0-9._-]{0,47}$/.test(v) ? v : ''),
   action: (v) => (v === 'cancel-unlimited' ? v : ''),

@@ -1697,7 +1697,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       model: u.model,
       maxConcurrentSlots: u.maxConcurrentSlots,
       durationDays: u.durationDays,
-      priceUsd: u.priceUsd,
+      priceUsd: u.priceUsd / u.agents, // shown per seat
       fairUseLimit: u.fairUseLimit,
       dailyCapUnits,
     });

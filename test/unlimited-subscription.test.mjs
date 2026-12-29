@@ -1096,4 +1096,5 @@ test('the plan catalog alone turns the wallet payment on, with the seats of the 
 test('the return from a wallet payment is recognised', () => {
   assert.equal(parseUnlimitedFunnelParams('?plan=unlimited&checkout=success&payment=wallet').payment, 'wallet');
   assert.equal(parseUnlimitedFunnelParams('?payment=other').payment, '');
+  assert.equal(new URLSearchParams(extractPreservedReturnQuery('?plan=unlimited&payment=wallet')).get('payment'), 'wallet', 'kept through sign-in');
 });
