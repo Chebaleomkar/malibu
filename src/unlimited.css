@@ -280,6 +280,10 @@ nav[data-nav-pill].unl-nav .nav-links a[aria-current="page"] {
   color: var(--unl-faint);
 }
 
+.unl-hero-micro p {
+  margin: 0;
+}
+
 .unl-hero-micro a {
   color: var(--unl-muted);
   text-decoration: underline;

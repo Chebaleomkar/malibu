@@ -98,7 +98,12 @@ import {
   unlimitedAutoCheckoutDecision,
   unlimitedAutoCheckoutKind,
   renderUnlimitedOfferHtml,
-  unlimitedWalletPayHtml,
+  unlimitedOncePayButtonHtml,
+  unlimitedPayListHtml,
+  unlimitedPayMethods,
+  pickPayMethod,
+  PAY_ICONS,
+  UNLIMITED_ONCE_TERMS,
   UNLIMITED_CHECKOUT_SUCCESS_MESSAGE,
   UNLIMITED_WALLET_SUCCESS_MESSAGE,
   isInAppBrowser,
@@ -108,7 +113,8 @@ import {
   unlimitedSignedOutOptions,
   renderUnlimitedSubscriptionHtml,
   resolveUnlimitedCheckoutIntent,
-  unlimitedOfferPinned,
+  billingPlanLine,
+  initialBillingTab,
 } from './unlimited-subscription.mjs';
 import {
   BASE_CHAIN_HEX,
@@ -191,6 +197,7 @@ function unlimitedModelName(model) {
 }
 
 export const title = 'Pricing & Billing';
+const BILLING_TAB_OFFER = `Unlimited, $${UNLIMITED_FUNNEL_CONFIG.pricing.monthlyUsd}`;
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -408,86 +415,66 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   }
 
   root.innerHTML = `
-    <section class="unlimited-top" data-unlimited-top aria-label="Unlimited Plan" hidden>
-      <p class="hint" data-unlimited-top-status role="status"></p>
-    </section>
-
-    <div class="balance-strip" data-balance-strip>
-      <div class="card balance-card">
-        <div class="balance-card-head">
-          <span class="lbl">Credit / Allowance</span>
-          <span class="badge">Spent first · Not withdrawable</span>
-        </div>
-        <div class="val" data-credit-val>—</div>
-        <div class="hint" data-allowance-hint>Bonus credits + daily quota are used before paid balance.</div>
+    <div class="billing-stats">
+      <div class="billing-stat">
+        <span class="lbl">Plan</span>
+        <div class="val" data-plan-name>—</div>
+        <div class="hint" data-plan-note></div>
       </div>
-      <div class="card balance-card">
-        <div class="balance-card-head">
-          <span class="lbl">Paid Balance</span>
-          <span class="badge pro" data-usdc-badge>Card · Base · Tron</span>
-        </div>
+      <div class="billing-stat">
+        <span class="lbl">Balance</span>
         <div class="val" data-usdc-val>—</div>
         <div class="hint" data-usdc-hint>Spent in order: credit, then paid balance.</div>
+        <div class="billing-credit"><span>Bonus credit <strong data-credit-val>—</strong></span> <span class="hint" data-allowance-hint>Bonus credits + daily quota are used before paid balance.</span></div>
       </div>
     </div>
 
+    <p class="hint billing-payout-error" data-payout-load-error role="status"></p>
     <div data-billing-upgrade-slot></div>
 
-    <section class="panel wholesale-pass-panel" data-pass-panel hidden aria-labelledby="pass-title">
-      <div class="billing-col-head">
-        <h2 id="pass-title">Pricing</h2>
-        <span class="badge" data-pass-badge>No active plan</span>
-      </div>
-      <div class="pass-meta-row" data-pass-meta>
-        <div class="pass-meta-items">
-          <span data-pass-expiry>30-day Member Tier. Paid deposits over the last 30 days ($9/$19/$49/$149) unlock automatic discounts; 100% remains spendable as non-expiring universal credits.</span>
-          <span data-pass-bonus></span>
-        </div>
-        <div class="row" style="margin:0;">
-          <a href="/plans/" class="btn ghost sm">Compare rates</a>
-          <button type="button" class="btn ghost sm" data-pass-cancel hidden>Turn off auto-renew</button>
-        </div>
-      </div>
-      <div data-member-legacy-slot></div>
-      <div data-member-progress-slot></div>
-      <div data-tier-value-slot></div>
-      <div class="pass-tier-grid" data-pass-grid></div>
-      <div data-tier-value-note-slot></div>
-      <div class="pass-included-strip" style="margin-top:14px;" data-pass-included-strip aria-label="Included in every Member Tier">
-        <div class="pass-included-head">
-          <strong>Included in every Member Tier</strong>
-          <span>100% kept as non-expiring credits · USD per 1M in/out (Claude, GPT, Gemini, and -tee use published PAYG rates)</span>
-        </div>
-        <div class="pass-included-grid">
-          ${renderPlanIncludedRowsHtml()}
-        </div>
-      </div>
-      <div class="pass-unlimited-wrap" data-unlimited-wrap></div>
-      <section class="unl-busy" data-unlimited-busy aria-labelledby="unl-busy-title" hidden></section>
-      <div class="pass-confirm-bar" data-pass-confirm hidden role="region" aria-label="Confirm plan activation">
-        <div class="pass-confirm-copy" data-pass-confirm-copy></div>
-        <div class="pass-confirm-actions">
-          <div class="pass-confirm-pay-actions" data-pass-confirm-pay-actions hidden></div>
-          <button type="button" class="btn sm" data-pass-confirm-submit>Confirm</button>
-          <button type="button" class="btn ghost sm" data-pass-confirm-cancel>Cancel</button>
-        </div>
-      </div>
-      <p class="hint" data-pass-status role="status" style="min-height:1.4em;margin-top:8px;"></p>
-    </section>
+    <div class="billing-tabs" role="tablist" aria-label="What to pay for">
+      <button type="button" role="tab" id="billing-tab-unlimited" aria-controls="billing-panel-unlimited" aria-selected="true" data-billing-tab="unlimited">${esc(BILLING_TAB_OFFER)}</button>
+      <button type="button" role="tab" id="billing-tab-add" aria-controls="billing-panel-add" aria-selected="false" data-billing-tab="add">Add balance</button>
+    </div>
 
-    <p class="hint billing-payout-error" data-payout-load-error role="status"></p>
-    <div class="billing-two-col is-single" data-billing-cols>
-      <!-- LEFT COLUMN: ADD FUNDS -->
+    <!-- Shared by both tabs: paying for a plan from the balance can start in one and finish in the other. -->
+    <div class="pass-confirm-bar" data-pass-confirm hidden role="region" aria-label="Confirm plan activation">
+      <div class="pass-confirm-copy" data-pass-confirm-copy></div>
+      <div class="pass-confirm-actions">
+        <div class="pass-confirm-pay-actions" data-pass-confirm-pay-actions hidden></div>
+        <button type="button" class="btn sm" data-pass-confirm-submit>Confirm</button>
+        <button type="button" class="btn ghost sm" data-pass-confirm-cancel>Cancel</button>
+      </div>
+    </div>
+    <p class="hint" data-pass-status role="status" style="min-height:1.4em;margin-top:8px;"></p>
+
+    <div id="billing-panel-unlimited" role="tabpanel" aria-labelledby="billing-tab-unlimited" data-billing-panel="unlimited">
+      <p class="hint" data-unlimited-status role="status"></p>
+      <div data-unlimited-wrap><p class="hint">Loading your plan…</p></div>
+      <section class="unl-busy" data-unlimited-busy aria-labelledby="unl-busy-title" hidden></section>
+    </div>
+
+    <div id="billing-panel-add" role="tabpanel" aria-labelledby="billing-tab-add" data-billing-panel="add" hidden>
+      <!-- ADD BALANCE -->
       <section class="panel billing-col" aria-labelledby="add-funds-title">
         <div class="billing-col-head">
-          <h2 id="add-funds-title">Add Funds</h2>
+          <h2 id="add-funds-title" tabindex="-1">Add balance</h2>
           <span class="badge pro" data-add-funds-badge>USDC · Base</span>
         </div>
 
-        <div class="deposit-rail-tabs" data-rail-tabs role="tablist" aria-label="Deposit rail" hidden>
-          <button type="button" role="tab" aria-selected="true" class="deposit-rail-tab active" data-rail-tab="base_usdc">USDC (Base)</button>
-          <button type="button" role="tab" aria-selected="false" class="deposit-rail-tab" data-rail-tab="tron_trc20">USDT (Tron)</button>
-          <button type="button" role="tab" aria-selected="false" class="deposit-rail-tab" data-rail-tab="stripe_card">Card <span class="rail-soon-pill" data-stripe-soon-pill hidden>Coming soon</span></button>
+        <div class="deposit-rail-tabs pay-list" data-rail-tabs role="tablist" aria-label="Pay with" hidden>
+          <button type="button" role="tab" aria-selected="false" class="pay-row deposit-rail-tab" data-rail-tab="stripe_card">
+            <span class="pay-ico">${PAY_ICONS.card}</span>
+            <span class="pay-text"><strong>Card, Alipay or WeChat Pay</strong> <span class="rail-soon-pill" data-stripe-soon-pill hidden>Coming soon</span><small>Stripe shows what works in your region</small></span>
+          </button>
+          <button type="button" role="tab" aria-selected="true" class="pay-row deposit-rail-tab active" data-rail-tab="base_usdc">
+            <span class="pay-ico">${PAY_ICONS.base_usdc}</span>
+            <span class="pay-text"><strong>USDC (Base)</strong><small>From your wallet or an exchange</small></span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" class="pay-row deposit-rail-tab" data-rail-tab="tron_trc20">
+            <span class="pay-ico">${PAY_ICONS.tron_trc20}</span>
+            <span class="pay-text"><strong>USDT (Tron)</strong><small>Send to your own deposit address</small></span>
+          </button>
         </div>
 
         <div class="payg-promo-bar" data-payg-promo-bar>
@@ -634,14 +621,138 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           </div>
         </div>
       </section>
+    </div>
 
-      <!-- RIGHT COLUMN: WITHDRAW USDC (NODES + AFFILIATES, WHEN RELEVANT) -->
+    <div class="billing-more">
+    <details class="billing-row" data-pass-panel hidden aria-labelledby="pass-title">
+      <summary class="billing-col-head">
+        <h2 id="pass-title">Member Tier discounts</h2>
+        <span class="badge" data-pass-badge>No active plan</span>
+      </summary>
+      <div class="pass-meta-row" data-pass-meta>
+        <div class="pass-meta-items">
+          <span data-pass-expiry>30-day Member Tier. Paid deposits over the last 30 days ($9/$19/$49/$149) unlock automatic discounts; 100% remains spendable as non-expiring universal credits.</span>
+          <span data-pass-bonus></span>
+        </div>
+        <div class="row" style="margin:0;">
+          <a href="/plans/" class="btn ghost sm">Compare rates</a>
+          <button type="button" class="btn ghost sm" data-pass-cancel hidden>Turn off auto-renew</button>
+        </div>
+      </div>
+      <div data-member-legacy-slot></div>
+      <div data-member-progress-slot></div>
+      <div data-tier-value-slot></div>
+      <div class="pass-tier-grid" data-pass-grid></div>
+      <div data-tier-value-note-slot></div>
+      <div class="pass-included-strip" style="margin-top:14px;" data-pass-included-strip aria-label="Included in every Member Tier">
+        <div class="pass-included-head">
+          <strong>Included in every Member Tier</strong>
+          <span>100% kept as non-expiring credits · USD per 1M in/out (Claude, GPT, Gemini, and -tee use published PAYG rates)</span>
+        </div>
+        <div class="pass-included-grid">
+          ${renderPlanIncludedRowsHtml()}
+        </div>
+      </div>
+    </details>
+
+    <!-- AUTO-RECHARGE (SPEC-052-R008); gated on deposit_rails.includes('stripe_card') -->
+    <details class="billing-row" data-auto-recharge-panel hidden aria-labelledby="ar-title">
+      <summary class="billing-col-head">
+        <h2 id="ar-title">Auto-recharge</h2>
+        <span class="badge" data-ar-badge>Off</span>
+      </summary>
+      <p class="hint">Automatically charge your saved card when available balance drops below your trigger amount. Subject to a UTC monthly spending cap.</p>
+
+      <div class="stripe-alert-banner" data-ar-dispute-banner role="alert" hidden>
+        <strong>Auto-recharge paused (dispute open)</strong>
+        <span data-ar-dispute-copy>Auto-recharge is unavailable while a payment dispute or clawback balance is open.</span>
+      </div>
+
+      <div class="stripe-alert-banner warn" data-ar-circuit-banner role="alert" hidden>
+        <strong>Auto-recharge paused after card decline</strong>
+        <span data-ar-circuit-copy>Auto-recharge paused automatically after card charge failures. Update your card with a new top-up and re-enable when ready.</span>
+      </div>
+
+      <p class="hint" data-ar-locked-hint hidden>This key has a spending budget, so it can view auto-recharge settings but cannot change them. Sign in with Google, GitHub or a wallet to manage auto-recharge.</p>
+
+      <div class="ar-summary-bar" data-ar-summary>
+        <span data-ar-card-summary>No saved card yet. Complete a card top-up with &ldquo;Save card for auto-recharge&rdquo; checked first.</span>
+        <span data-ar-monthly-summary></span>
+      </div>
+
+      <form data-ar-form>
+        <label class="ack-check" style="margin-bottom:14px;">
+          <input type="checkbox" data-ar-enabled />
+          <span>Enable automatic card recharge</span>
+        </label>
+
+        <div class="ar-fields-grid">
+          <div class="field" style="margin:0;">
+            <label for="ar-trigger">When balance drops below (USD)</label>
+            <input id="ar-trigger" type="number" inputmode="decimal" min="${STRIPE_AUTO_RECHARGE_MIN_TRIGGER_USD}" step="0.01" placeholder="5" required />
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="ar-recharge">Recharge amount (USD)</label>
+            <input id="ar-recharge" type="number" inputmode="decimal" min="10" max="500" step="0.01" placeholder="25" required />
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="ar-monthly-cap">Monthly cap (USD)</label>
+            <input id="ar-monthly-cap" type="number" inputmode="decimal" min="10" max="${STRIPE_AUTO_RECHARGE_MAX_MONTHLY_CAP_USD}" step="0.01" placeholder="200" required />
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:14px;">
+          <button class="btn" type="submit" data-ar-save>Save auto-recharge</button>
+        </div>
+      </form>
+      <p class="hint" data-ar-status role="status" style="min-height:1.4em;margin-top:8px;"></p>
+    </details>
+
+    <!-- LOW-BALANCE ALERT (SPEC-052-R007); hidden until the gateway answers -->
+    <details class="billing-row" data-alert-panel hidden aria-labelledby="alert-title">
+      <summary class="billing-col-head">
+        <h2 id="alert-title">Low-balance alert</h2>
+        <span class="badge" data-alert-badge>Off</span>
+      </summary>
+      <p class="hint">Malibu posts a signed <code>balance.low</code> webhook when your available balance drops below the threshold: once per drop, and at most once an hour. <a class="linkish" href="/docs/guides/payments#low-balance-alerts">Webhook format and signature →</a></p>
+      <p class="hint" data-alert-locked hidden>This key has a budget, so it can see this alert but not change or test it. Sign in with Google, GitHub or a wallet to manage it.</p>
+      <form data-alert-form>
+        <div class="field">
+          <label for="alert-threshold">Alert below (USDC)</label>
+          <input id="alert-threshold" type="text" inputmode="decimal" autocomplete="off" placeholder="10" />
+        </div>
+        <div class="field">
+          <label for="alert-url">Webhook URL</label>
+          <input id="alert-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/hooks/malibu" />
+          <p class="hint" style="margin:6px 0 0;">HTTPS on port 443 with a public host name. Leave empty to remove the webhook.</p>
+        </div>
+        <label class="row" style="gap:8px;align-items:center;margin-top:12px;">
+          <input type="checkbox" data-alert-enabled /> Send the alert
+        </label>
+        <div class="row">
+          <button class="btn" type="submit" data-alert-save>Save alert</button>
+          <button class="btn ghost" type="button" data-alert-test>Send test alert</button>
+          <button class="btn ghost" type="button" data-alert-rotate>New signing secret</button>
+        </div>
+      </form>
+      <div class="key-box" data-alert-secret hidden style="margin-top:12px;">
+        <div class="lbl">Signing secret · shown once</div>
+        <div class="row" style="margin-top:0;">
+          <code data-alert-secret-value></code>
+          <button class="btn ghost" type="button" data-alert-secret-copy>Copy</button>
+        </div>
+        <p class="hint" style="margin:6px 0 0;">Save it now. Use it to check the <code>Malibu-Signature</code> header on every alert.</p>
+      </div>
+      <p class="hint" data-alert-status role="status" style="min-height:1.4em;margin-top:8px;"></p>
+    </details>
+
+      <!-- WITHDRAW USDC (NODES + AFFILIATES, WHEN RELEVANT) -->
       <!-- Hidden until hasWithdrawActivity passes or the user opens it. -->
-      <section class="panel billing-col" aria-labelledby="withdraw-title" data-withdraw-panel hidden>
-        <div class="billing-col-head">
+      <details class="billing-row" aria-labelledby="withdraw-title" data-withdraw-panel hidden>
+        <summary class="billing-col-head">
           <h2 id="withdraw-title" tabindex="-1">Withdraw USDC</h2>
           <span class="badge" data-elig-badge>Checking eligibility…</span>
-        </div>
+        </summary>
 
         <p class="hint" data-elig-desc style="margin:0 0 12px;">
           Node and matured Affiliate USDC withdraw here.
@@ -689,100 +800,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           <div class="lbl" style="margin-bottom:6px;">Recent Base USDC withdrawals</div>
           <div data-recent-withdrawals></div>
         </div>
-      </section>
+      </details>
     </div>
     <p class="hint billing-host-links"><span data-show-withdraw-row hidden>Host a node or earn commissions? <button type="button" class="linkish" data-show-withdraw>Show withdrawals</button> · </span>Existing Earn seller? <a href="/console/earn/">Open Earn</a></p>
 
-    <!-- AUTO-RECHARGE (SPEC-052-R008); gated on deposit_rails.includes('stripe_card') -->
-    <section class="panel" data-auto-recharge-panel hidden aria-labelledby="ar-title">
-      <div class="billing-col-head">
-        <h2 id="ar-title">Auto-recharge</h2>
-        <span class="badge" data-ar-badge>Off</span>
-      </div>
-      <p class="hint">Automatically charge your saved card when available balance drops below your trigger amount. Subject to a UTC monthly spending cap.</p>
-
-      <div class="stripe-alert-banner" data-ar-dispute-banner role="alert" hidden>
-        <strong>Auto-recharge paused (dispute open)</strong>
-        <span data-ar-dispute-copy>Auto-recharge is unavailable while a payment dispute or clawback balance is open.</span>
-      </div>
-
-      <div class="stripe-alert-banner warn" data-ar-circuit-banner role="alert" hidden>
-        <strong>Auto-recharge paused after card decline</strong>
-        <span data-ar-circuit-copy>Auto-recharge paused automatically after card charge failures. Update your card with a new top-up and re-enable when ready.</span>
-      </div>
-
-      <p class="hint" data-ar-locked-hint hidden>This key has a spending budget, so it can view auto-recharge settings but cannot change them. Sign in with Google, GitHub or a wallet to manage auto-recharge.</p>
-
-      <div class="ar-summary-bar" data-ar-summary>
-        <span data-ar-card-summary>No saved card yet. Complete a card top-up with &ldquo;Save card for auto-recharge&rdquo; checked first.</span>
-        <span data-ar-monthly-summary></span>
-      </div>
-
-      <form data-ar-form>
-        <label class="ack-check" style="margin-bottom:14px;">
-          <input type="checkbox" data-ar-enabled />
-          <span>Enable automatic card recharge</span>
-        </label>
-
-        <div class="ar-fields-grid">
-          <div class="field" style="margin:0;">
-            <label for="ar-trigger">When balance drops below (USD)</label>
-            <input id="ar-trigger" type="number" inputmode="decimal" min="${STRIPE_AUTO_RECHARGE_MIN_TRIGGER_USD}" step="0.01" placeholder="5" required />
-          </div>
-          <div class="field" style="margin:0;">
-            <label for="ar-recharge">Recharge amount (USD)</label>
-            <input id="ar-recharge" type="number" inputmode="decimal" min="10" max="500" step="0.01" placeholder="25" required />
-          </div>
-          <div class="field" style="margin:0;">
-            <label for="ar-monthly-cap">Monthly cap (USD)</label>
-            <input id="ar-monthly-cap" type="number" inputmode="decimal" min="10" max="${STRIPE_AUTO_RECHARGE_MAX_MONTHLY_CAP_USD}" step="0.01" placeholder="200" required />
-          </div>
-        </div>
-
-        <div class="row" style="margin-top:14px;">
-          <button class="btn" type="submit" data-ar-save>Save auto-recharge</button>
-        </div>
-      </form>
-      <p class="hint" data-ar-status role="status" style="min-height:1.4em;margin-top:8px;"></p>
-    </section>
-
-    <!-- LOW-BALANCE ALERT (SPEC-052-R007); hidden until the gateway answers -->
-    <section class="panel" data-alert-panel hidden aria-labelledby="alert-title">
-      <div class="billing-col-head">
-        <h2 id="alert-title">Low-balance alert</h2>
-        <span class="badge" data-alert-badge>Off</span>
-      </div>
-      <p class="hint">Malibu posts a signed <code>balance.low</code> webhook when your available balance drops below the threshold: once per drop, and at most once an hour. <a class="linkish" href="/docs/guides/payments#low-balance-alerts">Webhook format and signature →</a></p>
-      <p class="hint" data-alert-locked hidden>This key has a budget, so it can see this alert but not change or test it. Sign in with Google, GitHub or a wallet to manage it.</p>
-      <form data-alert-form>
-        <div class="field">
-          <label for="alert-threshold">Alert below (USDC)</label>
-          <input id="alert-threshold" type="text" inputmode="decimal" autocomplete="off" placeholder="10" />
-        </div>
-        <div class="field">
-          <label for="alert-url">Webhook URL</label>
-          <input id="alert-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/hooks/malibu" />
-          <p class="hint" style="margin:6px 0 0;">HTTPS on port 443 with a public host name. Leave empty to remove the webhook.</p>
-        </div>
-        <label class="row" style="gap:8px;align-items:center;margin-top:12px;">
-          <input type="checkbox" data-alert-enabled /> Send the alert
-        </label>
-        <div class="row">
-          <button class="btn" type="submit" data-alert-save>Save alert</button>
-          <button class="btn ghost" type="button" data-alert-test>Send test alert</button>
-          <button class="btn ghost" type="button" data-alert-rotate>New signing secret</button>
-        </div>
-      </form>
-      <div class="key-box" data-alert-secret hidden style="margin-top:12px;">
-        <div class="lbl">Signing secret · shown once</div>
-        <div class="row" style="margin-top:0;">
-          <code data-alert-secret-value></code>
-          <button class="btn ghost" type="button" data-alert-secret-copy>Copy</button>
-        </div>
-        <p class="hint" style="margin:6px 0 0;">Save it now. Use it to check the <code>Malibu-Signature</code> header on every alert.</p>
-      </div>
-      <p class="hint" data-alert-status role="status" style="min-height:1.4em;margin-top:8px;"></p>
-    </section>
 
     <!-- REVIEW WITHDRAWAL MODAL -->
     <div class="modal-backdrop" data-withdraw-modal hidden>
@@ -1051,13 +1072,17 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     busy: false,
     highlightCancel: unlParams.action === 'cancel-unlimited',
     scrolled: false,
-    offerPinned: unlimitedOfferPinned(unlParams, unlFeatures),
+    // The picked way to pay; a crypto link starts on USDC.
+    method: unlParams.payment === 'crypto' ? DEPOSIT_RAIL_BASE : '',
     checkoutKey: '',
     walletKey: '',
     seatsKey: '',
     // Set when the buyer picks pay-from-balance, so the pending-plan flow
     // (deposit shortfall, then confirm) runs even with card checkout on.
     balanceIntent: false,
+    // The deposit form picked in the payment list, so the confirm bar does not
+    // ask for it again.
+    depositRail: '',
   };
   let unlReturnTimers = [];
   let lastBalance = null;
@@ -1077,6 +1102,8 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   let baseIntentError = '';
   let baseIntentAutoAttempts = 0;
   let activeDepositRail = DEPOSIT_RAIL_BASE;
+  let railPicked = false;
+  const onPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
   let tronIntent = null;
   let tronIntentLoading = false;
   let stripeMeta = getStripeCardMeta(null);
@@ -1171,7 +1198,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   // Prefills Add Funds with an amount and brings it into view.
   function showTopup(usdAmount) {
     applyDepositPrefill(usdAmount);
-    root.querySelector('#add-funds-title')?.closest('section')?.scrollIntoView({ block: 'start' });
+    showAddBalance();
     const field = activeDepositRail === DEPOSIT_RAIL_STRIPE
       ? root.querySelector('#stripe-amount')
       : (activeDepositRail === DEPOSIT_RAIL_TRON ? (el('verify-tron-tx') || el('copy-tron')) : amountInput);
@@ -1204,12 +1231,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     target.textContent = msg || '';
     target.classList.toggle('err', isErr);
   };
-  // Messages about an existing Unlimited plan belong next to its card, which
-  // sits at the top of the page.
+  // Messages about the Unlimited card belong next to it.
   const sayUnlimited = (msg, isErr = false) => {
-    const top = el('unlimited-top');
-    if (!top || top.hidden) { sayPass(msg, isErr); return; }
-    const target = el('unlimited-top-status');
+    const target = el('unlimited-status');
     target.textContent = msg || '';
     target.classList.toggle('err', isErr);
   };
@@ -1286,7 +1310,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       } else if (tierObj.id === 'unlimited') {
         const u = parseUnlimitedPlanSummary(lastPlan, lastPlanCatalog);
         const verb = u.active ? 'renew' : 'activate';
-        copy.textContent = `You need ${formatUsd(shortfall)} more paid balance (${railsLabel}) to ${verb} ${UNLIMITED_PLAN.name} (${formatUsd(uncommittedUsd)} available of ${formatUsd(tierObj.priceUsd)} required). Pick a payment method to deposit first.${notes ? ` ${notes}` : ''}`;
+        copy.textContent = unlState.depositRail
+          ? `Add ${formatUsd(shortfall)} below. When it arrives, confirm ${UNLIMITED_PLAN.name} here.`
+          : `You need ${formatUsd(shortfall)} more paid balance (${railsLabel}) to ${verb} ${UNLIMITED_PLAN.name} (${formatUsd(uncommittedUsd)} available of ${formatUsd(tierObj.priceUsd)} required). Pick a payment method to deposit first.${notes ? ` ${notes}` : ''}`;
       } else {
         copy.textContent = `You need ${formatUsd(shortfall)} more qualifying deposit (${railsLabel}) to activate ${tierObj.name} (${formatUsd(uncommittedUsd)} available of ${formatUsd(tierObj.priceUsd)} required). Previously committed balance stays spendable forever. Pick a payment method to fund this deposit.${notes ? ` ${notes}` : ''}`;
       }
@@ -1295,11 +1321,11 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           const refreshBtn = (stripeSuccessPending || stripeSuccessTimedOut)
             ? '<button type="button" class="btn ghost sm" data-pass-retry-balance>Refresh status</button>'
             : '';
-          payActionsEl.innerHTML = railActions
+          payActionsEl.innerHTML = (tierObj.id === 'unlimited' && unlState.depositRail ? [] : railActions)
             .map((action, idx) => `<button type="button" class="btn ${idx === 0 ? '' : 'ghost '}sm" data-pass-pay-rail="${esc(action.rail)}">${esc(action.label)}</button>`)
             .join('') + refreshBtn;
         } else {
-          payActionsEl.innerHTML = `<button type="button" class="btn ${lastBalance ? 'ghost ' : ''}sm" data-pass-retry-balance>${lastBalance ? 'Refresh status' : 'Refresh payment options'}</button><button type="button" class="btn sm" data-pass-scroll-add-funds>Go to Add Funds</button>`;
+          payActionsEl.innerHTML = `<button type="button" class="btn ${lastBalance ? 'ghost ' : ''}sm" data-pass-retry-balance>${lastBalance ? 'Refresh status' : 'Refresh payment options'}</button><button type="button" class="btn sm" data-pass-scroll-add-funds>Go to Add balance</button>`;
         }
         payActionsEl.hidden = false;
       }
@@ -1345,29 +1371,34 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     });
   }
 
-  // An existing Unlimited plan comes first on the page, so a $0.00 balance
-  // does not read as a failed purchase. Without one the offer stays in Pricing,
-  // unless the visitor followed a link to it.
-  function placeUnlimitedCard(pinTop) {
-    const top = el('unlimited-top');
-    const wrap = el('unlimited-wrap');
-    if (!top || !wrap) return;
-    top.hidden = !pinTop;
-    if (pinTop && wrap.parentElement !== top) top.prepend(wrap);
-    else if (!pinTop && wrap.parentElement === top) {
-      el('pass-confirm').before(wrap);
-      el('unlimited-top-status').textContent = '';
-    }
-    // The busy-behavior panel follows the Unlimited card wherever it sits.
-    const busy = el('unlimited-busy');
-    if (busy && wrap.nextElementSibling !== busy) wrap.after(busy);
+  function showBillingTab(tab) {
+    root.querySelectorAll('[data-billing-tab]').forEach((btn) => {
+      btn.setAttribute('aria-selected', btn.dataset.billingTab === tab ? 'true' : 'false');
+    });
+    root.querySelectorAll('[data-billing-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.billingPanel !== tab;
+    });
   }
 
-  // Paying from the balance is confirmed in Pricing. A card at the top of the
-  // page would leave that step off screen, so bring the buyer to it.
+  function showAddBalance() {
+    showBillingTab('add');
+    root.querySelector('#add-funds-title')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }
+
+  function paintPlanStat(tier = {}) {
+    const ctx = currentUnlimitedContext();
+    const line = billingPlanLine({
+      sub: parseUnlimitedSubscription(lastPlan),
+      legacy: parseUnlimitedPlanSummary(lastPlan, lastPlanCatalog),
+      ...tier,
+    });
+    el('plan-name').textContent = line.name;
+    el('plan-note').textContent = line.note;
+    root.querySelector('[data-billing-tab="unlimited"]').textContent = ctx.pinTop ? 'Your Unlimited plan' : BILLING_TAB_OFFER;
+  }
+
+  // Paying from the balance is confirmed above the tabs: bring the buyer to it.
   function showUnlimitedConfirmBar() {
-    unlState.offerPinned = false;
-    placeUnlimitedCard(currentUnlimitedContext().pinTop);
     const bar = el('pass-confirm');
     if (!bar || bar.hidden) return;
     bar.tabIndex = -1;
@@ -1403,8 +1434,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     if (!panel) return;
     if (!planData || planData.unavailable) {
       panel.hidden = true;
-      // A card already pinned to the top stays: a failed refresh must not look
-      // like the plan is gone.
+      // A painted card stays: a failed refresh must not look like the plan is gone.
+      if (!lastPlan) {
+        el('unlimited-wrap').innerHTML = '<div class="pass-unlimited-card"><p class="hint" style="margin:0 0 10px;">Could not load your plan.</p><button type="button" class="btn ghost sm" data-pass-retry-balance>Try again</button></div>';
+      }
       return;
     }
     // The sidebar names the plan or offers it, so it follows every new answer
@@ -1413,7 +1446,6 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     lastPlan = planData;
     panel.hidden = false;
     const unlContext = currentUnlimitedContext();
-    placeUnlimitedCard(unlContext.pinTop || unlState.offerPinned);
     if (forKey === loadKey()) busyPanel?.update({ active: parseUnlimitedPlanSummary(planData, lastPlanCatalog).active, key: forKey });
     paintUsdcHint();
 
@@ -1437,6 +1469,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     const cancelBtn = el('pass-cancel');
     const grid = el('pass-grid');
     const railsLabel = describeAcceptedDepositRails(lastBalance);
+
+    paintPlanStat(memberStatus.enabled
+      ? (memberStatus.tierObj ? { tierLabel: memberStatus.tierLabel, discountLabel: memberStatus.discountLabel } : {})
+      : (isActive ? { tierLabel: activeTier?.name || activeTierId } : {}));
 
     if (memberStatus.enabled) {
       if (memberStatus.tierObj) {
@@ -1586,6 +1622,24 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     paintConfirmBar();
   }
 
+  function shownUnlimitedKind(sub = parseUnlimitedSubscription(lastPlan)) {
+    const asked = resolveUnlimitedCheckoutIntent(unlParams, unlFeatures, sub).kind;
+    return unlState.kind || (asked === 'crypto' || asked === 'legacy' ? 'monthly' : asked);
+  }
+
+  // What the payment list needs to know about this account.
+  function payMethodState(planData) {
+    const u = parseUnlimitedPlanSummary(planData, lastPlanCatalog);
+    return {
+      walletEnabled: u.walletEnabled,
+      tronEnabled: isTronRailEnabled(lastBalance),
+      stripeTopup: Boolean(stripeMeta.enabled) && !currentKeyLocked,
+      balanceUsd: parsePlanSummary(planData).uncommittedUsd,
+      cardsDisabled: Boolean(stripeMeta.accountDisabled),
+      phone: onPhone,
+    };
+  }
+
   // Card-subscription view. Returns false to fall back to the 30d card: flag
   // off, a 30d balance plan is active, or the buyer asked to pay from balance.
   function paintUnlimitedSubscriptionCard(planData, wrap) {
@@ -1593,7 +1647,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     const sub = parseUnlimitedSubscription(planData);
     const u = parseUnlimitedPlanSummary(planData, lastPlanCatalog);
     const mode = unlimitedCardMode({
-      features: unlFeatures, sub, legacyActive: u.active, params: unlParams, chosenKind: unlState.kind,
+      features: unlFeatures, sub, legacyActive: u.active,
     });
     if (mode === 'legacy') return false;
     if (mode === 'subscription') {
@@ -1613,17 +1667,20 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       return true;
     }
     const intent = resolveUnlimitedCheckoutIntent(unlParams, unlFeatures, sub);
-    const kind = unlState.kind || (intent.kind === 'crypto' || intent.kind === 'legacy' ? 'monthly' : intent.kind);
+    const kind = shownUnlimitedKind(sub);
     const unavailableReason = unlimitedCheckoutUnavailableReason(u, { cardsDisabled: stripeMeta.accountDisabled });
+    const specsOpen = Boolean(wrap.querySelector('.unl-specs')?.open);
     wrap.innerHTML = renderUnlimitedOfferHtml({
       kind,
+      method: unlState.method,
+      ...payMethodState(planData),
+      saleClosed: Boolean(unlimitedCheckoutUnavailableReason(u)),
       seats: unlState.seats,
       note: unlState.kind ? '' : intent.note,
       features: unlFeatures,
-      walletEnabled: u.walletEnabled,
       trialEligible: sub.trialEligible,
       trialCardRefused: sub.trialCardRefused,
-      busy: unlState.busy,
+      busy: unlState.busy || planInFlight,
       highlighted: requestedPlanId === 'unlimited' || unlParams.plan === 'unlimited',
       unavailableReason,
       // A keyless or instant-signup key gets "Sign in to subscribe" instead
@@ -1632,7 +1689,8 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       inAppBrowser,
       promo: unlPromo,
     });
-    if (requestedPlanId === 'unlimited' || unlParams.plan === 'unlimited') scrollUnlimitedIntoView('[data-unl-checkout]');
+    if (specsOpen) wrap.querySelector('.unl-specs').open = true;
+    if (!unlState.balanceIntent && (requestedPlanId === 'unlimited' || unlParams.plan === 'unlimited')) scrollUnlimitedIntoView('.unl-offer-actions .btn');
     maybeAutoStartUnlimitedCheckout(wrap, {
       planData, sub, intentKind: intent.kind, catalogKnown: u.hasCatalog, blocked: Boolean(unavailableReason),
     });
@@ -1679,7 +1737,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     if (unlState.scrolled || (autoCheckoutOverlay && autoCheckoutOverlay.isConnected)) return;
     unlState.scrolled = true;
     const wrap = el('unlimited-wrap');
-    wrap?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    wrap?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     if (focusSelector) wrap?.querySelector(focusSelector)?.focus?.({ preventScroll: true });
   }
 
@@ -1719,6 +1777,19 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       ${specsGridHtml}`
       : specsGridHtml;
 
+    const signIn = unlimitedOfferNeedsSignIn(lastBalance);
+    const payState = payMethodState(planData);
+    const methods = ctaDisabled ? [] : unlimitedPayMethods({
+      ...payState, walletEnabled: payState.walletEnabled && !signIn, withCard: false, cryptoEnabled: true, balanceSeats: u.agents,
+    });
+    const method = pickPayMethod(methods, unlState.method);
+    const payHtml = methods.length ? `
+        ${unlimitedPayListHtml(methods, method, { disabled: unlState.busy })}
+        <div class="unl-offer-actions">
+          ${unlimitedOncePayButtonHtml({ method, seats: u.agents, balanceSeats: u.agents, disabled: unlState.busy || planInFlight })}
+          <span class="unl-offer-secure">${esc(UNLIMITED_ONCE_TERMS)}</span>
+        </div>` : '';
+
     wrap.innerHTML = `
       <div class="pass-unlimited-card ${u.active ? 'is-active' : ''} ${requested && !u.active ? 'is-requested' : ''}" data-unlimited-card>
         <div class="pass-unlimited-top">
@@ -1732,12 +1803,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           </div>
           <div class="pass-unlimited-action">
             <div class="pass-unlimited-price">${esc(formatPlanPrice(u.priceUsd))}<span> / ${esc(u.durationDays)}d</span></div>
-            <button type="button" class="btn ${u.active && !u.isInRenewalWindow ? 'ghost' : ''} sm" data-pass-subscribe="${esc(UNLIMITED_PLAN.id)}" ${ctaDisabled ? 'disabled' : ''}>${esc(ctaLabel)}</button>
+            ${ctaDisabled ? `<button type="button" class="btn ghost sm" data-pass-subscribe="${esc(UNLIMITED_PLAN.id)}" disabled>${esc(ctaLabel)}</button>` : ''}
           </div>
         </div>
-        ${ctaDisabled || stripeMeta.accountDisabled || unlimitedOfferNeedsSignIn(lastBalance) ? '' : unlimitedWalletPayHtml({
-          enabled: u.walletEnabled, seats: u.agents, disabled: unlState.busy,
-        })}
+        ${payHtml}
         ${usageHtml}
       </div>`;
   }
@@ -1779,9 +1848,11 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     const cardsWereDisabled = stripeMeta.accountDisabled;
     stripeMeta = getStripeCardMeta(b);
     if (stripeMeta.accountDisabled !== cardsWereDisabled) {
-      repaintUnlimited();
       arLoaded = false; // reload: the badge and notice depend on the block
     }
+    // The same answer carries the sign-in state and the deposit networks.
+    repaintUnlimited();
+    if (!railPicked && stripeMeta.enabled) selectDepositRail(DEPOSIT_RAIL_STRIPE);
     const railTabs = el('rail-tabs');
     if (railTabs) railTabs.hidden = false;
     const tronTab = root.querySelector('[data-rail-tab="tron_trc20"]');
@@ -2029,6 +2100,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       next = DEPOSIT_RAIL_STRIPE;
     }
     activeDepositRail = next;
+    railPicked = true;
     root.querySelectorAll('[data-rail-tab]').forEach((tab) => {
       const active = tab.dataset.railTab === next;
       tab.classList.toggle('active', active);
@@ -2056,7 +2128,6 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
 
   function syncWithdrawPanel() {
     el('withdraw-panel').hidden = !withdrawShown;
-    el('billing-cols').classList.toggle('is-single', !withdrawShown);
     el('show-withdraw-row').hidden = withdrawShown || (!lastSummary && !lastSummaryError);
   }
 
@@ -2254,7 +2325,6 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         let keepPending = false;
         const unlCardFlow = reqTier?.id === 'unlimited'
           && unlFeatures.cardSubscriptionEnabled
-          && unlParams.payment !== 'crypto'
           && !unlState.balanceIntent
           && !parseUnlimitedPlanSummary(planRes.value, lastPlanCatalog).active;
         const reqMemberStatus = requestedPlanId !== 'unlimited'
@@ -2346,7 +2416,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
                 : `${mTier.name} is already unlocked. A deposit that keeps your ${memberStatus.windowDays}-day total at $${mTier.priceUsd}+ restarts the lock; prefilled ${formatUsd(depositUsd)} below.${clampNote}`,
             );
             paintConfirmBar();
-            root.querySelector('#add-funds-title')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+            showAddBalance();
           }
         } else if (reqTier) {
           if (isActive && reqTier.id === activeTierId) {
@@ -2810,11 +2880,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           if (closed) return;
           unlState.busy = false;
           const now = parseUnlimitedSubscription(plan);
-          if (!now.hasSubscription) {
-            unlState.kind = 'monthly';
-            // Keep the offer where the button was, at the top of the page.
-            unlState.offerPinned = true;
-          }
+          if (!now.hasSubscription) unlState.kind = 'monthly';
           // Paint the answer itself first: a failed refresh keeps the old card.
           paintPlan(plan);
           sayUnlimited(refusedTrialClosedMessage(now));
@@ -2840,14 +2906,11 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           unlState.busy = false;
           unlState.highlightCancel = false;
           const after = parseUnlimitedSubscription(res);
-          // A plan that ended leaves the offer in its place, so the page does
-          // not jump and the message below stays visible.
-          if (!after.hasSubscription) unlState.offerPinned = true;
           // Paint the answer itself first: a failed refresh keeps the old card.
           paintPlan(res);
           sayUnlimited(unlimitedCancelledMessage(after));
           // The offer is taller than the card it replaced and pushes the message down.
-          if (!after.hasSubscription) el('unlimited-top-status')?.scrollIntoView?.({ block: 'nearest' });
+          if (!after.hasSubscription) el('unlimited-status')?.scrollIntoView?.({ block: 'nearest' });
           toast?.(after.hasSubscription ? 'Unlimited Plan renewal cancelled.' : 'Unlimited Plan cancelled.');
           try {
             await refreshAll();
@@ -2927,6 +2990,11 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
 
   const onRootClick = (e) => {
     if (handleUnlimitedClick(e)) return;
+    const billingTab = e.target.closest('[data-billing-tab]');
+    if (billingTab) {
+      showBillingTab(billingTab.dataset.billingTab);
+      return;
+    }
     const retryBal = e.target.closest('[data-retry-balance], [data-pass-retry-balance]');
     if (retryBal) {
       if (retryBal.hasAttribute('data-retry-balance')) {
@@ -2946,7 +3014,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     }
     const scrollAddFunds = e.target.closest('[data-pass-scroll-add-funds]');
     if (scrollAddFunds) {
-      root.querySelector('#add-funds-title')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      showAddBalance();
       amountInput?.focus?.({ preventScroll: true });
       return;
     }
@@ -2977,8 +3045,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       const chosen = railActions.find((a) => a.rail === targetRail);
       if (shortfall > 0) applyDepositPrefill(shortfall);
       selectDepositRail(targetRail);
-      const addTitle = root.querySelector('#add-funds-title');
-      addTitle?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      showAddBalance();
       if (targetRail === DEPOSIT_RAIL_STRIPE) {
         (root.querySelector('#stripe-amount') || el('stripe-checkout-btn'))?.focus?.({ preventScroll: true });
       } else if (targetRail === DEPOSIT_RAIL_TRON) {
@@ -3077,6 +3144,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
             paintSummary(sum);
             withdrawShown = true;
             syncWithdrawPanel();
+            el('withdraw-panel').open = true;
             root.querySelector('#withdraw-title').focus();
           })
           .catch((err) => {
@@ -3093,6 +3161,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       }
       withdrawShown = true;
       syncWithdrawPanel();
+      el('withdraw-panel').open = true;
       root.querySelector('#withdraw-title').focus();
       return;
     }
@@ -3140,7 +3209,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
             ? `Prefilled ${formatUsd(usd)} (${railsLabel}) below for ${mTier.name} (${mTier.discountLabel} off ${memberStatus.models.length} models). Tier unlocks automatically once the deposit credits.${clampNote}`
             : `Prefilled ${formatUsd(usd)} (${railsLabel}) below. Member tiers unlock automatically once the deposit credits.${clampNote}`,
         );
-        root.querySelector('#add-funds-title')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        showAddBalance();
         if (activeDepositRail === DEPOSIT_RAIL_STRIPE) {
           (root.querySelector('#stripe-amount') || el('stripe-checkout-btn'))?.focus?.({ preventScroll: true });
         } else if (activeDepositRail === DEPOSIT_RAIL_TRON) {
@@ -3162,6 +3231,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       const tierObj = resolveTierObj(tierId);
       if (!tierObj) return;
       if (tierId === UNLIMITED_PLAN.id) unlState.balanceIntent = true;
+      unlState.depositRail = '';
       if (pendingConfirmTierId !== tierId || !pendingIdempotencyKey) {
         pendingIdempotencyKey = nextIdempotencyKey();
       }
@@ -3172,6 +3242,18 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         requestedPlanId = tierId;
         savePendingPlan(tierId);
         applyDepositPrefill(shortfall);
+        const passRail = subBtn.dataset.passRail;
+        if (passRail) {
+          // The bar says it all: keep the refresh from adding its deposit message.
+          unlState.depositRail = passRail;
+          prefilledPlanShortfallKey = `${tierId}:${shortfall}`;
+          sayPass('');
+          paintConfirmBar();
+          selectDepositRail(passRail);
+          showBillingTab('add');
+          showUnlimitedConfirmBar();
+          return;
+        }
         const railsLabel = describeAcceptedDepositRails(lastBalance);
         sayPass(
           tierId === 'unlimited'
@@ -3257,7 +3339,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
               if (!closed) setPlanBusy(false);
             }
             if (closed) return;
-            root.querySelector('#add-funds-title')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+            showAddBalance();
             return;
           }
           setPlanBusy(false);
@@ -3284,6 +3366,19 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     }
   };
   root.addEventListener('click', onRootClick);
+
+  const onRootChange = (e) => {
+    if (!e.target.matches?.('[data-unl-method]')) return;
+    unlState.method = e.target.value;
+    // Only a card can pay yearly.
+    if (unlState.kind === 'annual' && unlState.method !== 'card') unlState.kind = 'monthly';
+    // From a yearly link nothing was picked yet, so name the kind as well.
+    if (!unlState.kind) unlState.kind = unlState.method === 'card' ? shownUnlimitedKind() : 'monthly';
+    sayUnlimited('');
+    repaintUnlimited();
+    root.querySelector('[data-unl-method]:checked')?.focus({ preventScroll: true });
+  };
+  root.addEventListener('change', onRootChange);
 
   el('deposit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -3891,8 +3986,10 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   // ---- /console/balance/?topup=<amount> deep link ----
   // Prefills the deposit amount (1 to 1,000 USDC) and brings Add Funds into
   // view. Nothing is charged until the buyer confirms in their wallet.
+  let topupParam = '';
   (() => {
     const amount = parseTopupParam(window.location.search);
+    topupParam = amount;
     try {
       const url = new URL(window.location.href);
       if (url.searchParams.has('topup')) {
@@ -3919,9 +4016,13 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       savePendingPlan,
       clearRequestedPlan,
     });
+    showBillingTab(initialBillingTab({ topup: topupParam, planId: requestedPlanId, stripeReturn }));
     if (stripeReturn === 'success') {
       consumePendingPurchaseAndTrack();
       stripeSuccessPending = true;
+      // The buyer topped up to pay for Unlimited from the balance: go on to the
+      // confirm step instead of showing the offer again.
+      if (requestedPlanId === UNLIMITED_PLAN.id) unlState.balanceIntent = true;
       toast?.('Card payment received. Refreshing your balance and plan status…');
       const pollDelaysMs = [3000, 5000, 7000, 10000];
       const runStripePoll = (stepIdx) => {
@@ -4052,6 +4153,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     busyPanel?.destroy();
     autoCheckoutOverlay?.removeEventListener('click', onAutoCheckoutPromoClick);
     root.removeEventListener('click', onRootClick);
+    root.removeEventListener('change', onRootChange);
     root.removeEventListener('keydown', onRootKeyDown);
     clearStripePollTimers();
     clearPromoCountdownTimer();
