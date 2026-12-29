@@ -906,9 +906,9 @@ test('pay-from-balance keeps the deposit-then-confirm flow when card checkout is
   // The intent lasts only until the pending plan is consumed or dropped.
   assert.match(balance, /if \(!keepPending\) \{[^}]*prefilledPlanShortfallKey = '';\s*unlState\.balanceIntent = false;\s*clearRequestedPlan\(\);/);
   // A reload while the money is on its way, or before confirming, resumes it.
-  assert.match(balance, /const rail = takeUnlimitedRail\(\);[\s\S]{0,400}?fromStorage === UNLIMITED_PLAN\.id[\s\S]{0,200}?unlState\.balanceIntent = true;/);
-  assert.match(balance, /saveUnlimitedRail\(passRail\);/);
-  assert.match(balance, /if \(toConfirm\) \{[\s\S]{0,200}?savePendingPlan\(UNLIMITED_PLAN\.id\);\s*saveUnlimitedRail\('balance'\);/);
+  assert.match(balance, /const deposit = takeUnlimitedDeposit\(\);[\s\S]{0,400}?fromStorage === UNLIMITED_PLAN\.id[\s\S]{0,200}?unlState\.balanceIntent = true;/);
+  assert.match(balance, /rememberUnlimitedDeposit\(passRail\);/);
+  assert.match(balance, /if \(toConfirm\) \{[\s\S]{0,200}?savePendingPlan\(UNLIMITED_PLAN\.id\);\s*rememberUnlimitedDeposit\('balance'\);/);
   assert.match(balance, /setInterval\(checkForDeposit, 20_000\)/);
   assert.match(balance, /clearInterval\(depositTimer\)/);
 });
@@ -918,6 +918,10 @@ test('the confirm bar asks for the network minimum and never for a second paymen
   const bar = balance.slice(balance.indexOf('const settling = '), balance.indexOf('submitBtn.hidden = !mode.showConfirm;'));
   assert.match(bar, /Add \$\{formatUsd\(picked\.amountUsd\)\} below\./);
   assert.match(bar, /picked\.note/);
+  // Only a Stripe payment for this purchase counts as on its way, and only
+  // until the paid balance rises.
+  assert.match(bar, /const settling = forUnlimited && unlState\.paidBase !== null;/);
+  assert.match(balance, /if \(uncommittedUsd <= unlState\.paidBase \+ 0\.005\) return;\s*unlState\.paidBase = null;/);
   assert.match(bar, /\(settling \|\| picked \? \[\] : railActions\)/);
   assert.match(bar, /settling \|\| picked \|\| stripeSuccessPending/, 'a refresh button is always there');
 });
