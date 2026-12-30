@@ -773,11 +773,11 @@ export const PASS_PLANS = Object.freeze([
     peakValueUsd: 125,
     unitsPerPeriod: 104_200_000,
     unitsLabel: '104.2M',
-    maxConcurrentSlots: 2,
+    maxConcurrentSlots: 3,
     rpmLimit: 30,
     batchSeats: 20,
     durationDays: 30,
-    summary: 'Hard monthly cap for interactive coding. No 5-hour or weekly lockouts. Stops at 100% unless you opt in to PAYG overflow.',
+    summary: 'Hard monthly cap for interactive coding. Use up to 20% of your month in any 24 hours. Stops at 100% unless you opt in to PAYG overflow.',
   }),
   Object.freeze({
     id: 'pass_plus',
@@ -789,32 +789,31 @@ export const PASS_PLANS = Object.freeze([
     peakValueUsd: 260,
     unitsPerPeriod: 216_700_000,
     unitsLabel: '216.7M',
-    maxConcurrentSlots: 3,
+    maxConcurrentSlots: 4,
     rpmLimit: 60,
     batchSeats: 20,
     durationDays: 30,
-    summary: 'Higher hard monthly cap for daily interactive coding. No 5-hour or weekly lockouts. Stops at 100% unless you opt in to PAYG overflow.',
+    summary: 'Higher hard monthly cap for daily interactive coding. Use up to 20% of your month in any 24 hours. Stops at 100% unless you opt in to PAYG overflow.',
   }),
 ]);
 
 export const PASS_BONUS_MODELS = Object.freeze([
-  Object.freeze({ name: 'GLM 5.3 Flash Uncensored', note: '1M tokens/day Community pool' }),
-  Object.freeze({ name: 'GLM 5.3 Flash Free', note: 'Daily free quota' }),
-  Object.freeze({ name: 'GPT-6 Luna Free', note: 'Daily free quota' }),
+  Object.freeze({ name: 'GPT-6 Luna Free', note: 'up to 100 free requests a day' }),
 ]);
 
 export const PASS_DISCLOSURES = Object.freeze([
+  'Renews every month until you cancel.',
   'Interactive coding only: no unattended 24/7 loops, batch jobs, or shared keys.',
   'Hard monthly cap with no rollover; stops at 100% unless you enable PAYG overflow.',
-  'Card only in Batch 1 (no Apple/Google Pay wallets or crypto).',
+  'Card only in Round 1 (no Apple Pay, Google Pay, Link, prepaid cards or crypto).',
   'Peak-capacity requests may return retryable HTTP 429 or 503 with Retry-After.',
 ]);
 
 export const PASS_ERROR_MESSAGES = Object.freeze({
-  pass_reputation_required: 'Malibu Pass requires a verified GitHub account at least 180 days old, at least $5 in settled PAYG spend aged 14 days or more, or a valid invite code.',
-  pass_sold_out: 'This Pass tier is sold out for Batch 1. Join the Batch 2 waitlist to be notified when seats open.',
+  pass_reputation_required: 'To buy a Malibu Pass, sign in with a GitHub account at least 180 days old with a verified email, have $5 of past pay-as-you-go use with your first payment at least 14 days ago, or enter a valid invite code.',
+  pass_sold_out: 'This Pass tier is sold out for Round 1. Join the Round 2 waitlist to be notified when seats open.',
   pass_sales_closed: 'Malibu Pass sales are currently closed.',
-  pass_waitlist_closed: 'The Batch 2 waitlist is currently closed.',
+  pass_waitlist_closed: 'The Round 2 waitlist is currently closed.',
   pass_already_active: 'Your account already has an active Malibu Pass subscription.',
   pass_invite_invalid: 'That invite code is invalid, expired, or already used.',
   plan_not_renewed: 'Malibu does not renew this plan for your account, so it cannot be bought again. Pay as you go still works.',
@@ -854,7 +853,8 @@ export function normalizePassCatalog(rawCatalog) {
     if (!match) continue;
     const salesEnabled = salesGlobal && match.sales_enabled !== false;
     const waitlistEnabled = waitlistGlobal && match.waitlist_enabled !== false;
-    const soldOut = match.sold_out === true;
+    const soldOut = match.sold_out === true
+      || (Number.isInteger(match.seats_left) && match.seats_left <= 0 && match.seats_total > 0);
     const priceCents = Number(match.price_cents);
     const priceUsd = Number.isFinite(priceCents) && priceCents > 0 ? Math.round(priceCents) / 100 : spec.priceUsd;
     let ctaMode = 'hidden';
@@ -863,6 +863,7 @@ export function normalizePassCatalog(rawCatalog) {
     else if (!salesEnabled && waitlistEnabled) ctaMode = 'waitlist';
     tiers.push({
       ...spec,
+      batchSeats: Number.isInteger(match.seats_total) && match.seats_total > 0 ? match.seats_total : spec.batchSeats,
       priceUsd,
       priceCents: Number.isFinite(priceCents) && priceCents > 0 ? Math.round(priceCents) : spec.priceCents,
       salesEnabled,

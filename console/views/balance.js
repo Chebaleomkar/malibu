@@ -62,7 +62,8 @@ import {
 import {
   alertBody, alertView, describeAlertResult, featureUnavailable, keysView, parseTopupParam,
 } from '../budget-alerts.mjs';
-import { DEFAULT_MEMBER_TIERS_CATALOG, UNLIMITED_MODEL_CHOICES, UNLIMITED_PLAN, WHOLESALE_TIERS, normalizeMemberTiersCatalog, resolveMemberCatalog } from '../../src/plans-data.mjs';
+import { DEFAULT_MEMBER_TIERS_CATALOG, UNLIMITED_MODEL_CHOICES, UNLIMITED_PLAN, WHOLESALE_TIERS, getPassTierById, normalizeMemberTiersCatalog, resolveMemberCatalog } from '../../src/plans-data.mjs';
+import { openPassPopup, passNotEligibleHtml, passReturnSearch, passSwitchAccountHtml } from '../../src/pass-signin.mjs';
 import { renderQRSvg } from '../../src/qr-svg.mjs';
 import {
   readWalletAuthSession,
@@ -74,6 +75,7 @@ import {
   peekPendingPlan,
   sanitizeConsoleReturnPath,
   savePendingPlan,
+  startGitHubSignIn,
   takePendingPlan,
 } from '../auth.js';
 import { UNLIMITED_FUNNEL_CONFIG, currentUnlimitedFeatures } from '../../src/unlimited-config.mjs';
@@ -197,7 +199,16 @@ import {
 } from './balance-helpers.mjs';
 import { evaluateUpgradePromptState, renderUpgradePromptHtml } from './upgrade-prompt.mjs';
 import { createBusyBehaviorPanel } from './unlimited-busy-behavior.mjs';
-import { passErrorMessage, renderPassPanelHtml } from './pass-panel.mjs';
+import {
+  passErrorMessage,
+  PASS_SETUP_PROMPT,
+  passCheckoutDecision,
+  renderPassFallbackHtml,
+  renderPassPanelHtml,
+  renderPassSignedOutHtml,
+  requestedPassId,
+  wantsPassCheckout,
+} from './pass-panel.mjs';
 import { SUGGESTED_TOPUP_USD } from '../topup-suggestion.mjs';
 import { paintTierValue, pickTierValue } from '../../src/tier-value.mjs';
 
@@ -326,6 +337,8 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   // On Pricing & Billing (pageMode === 'balance'), ignore a stale ?plan=unlimited
   // param so clicking Pricing & Billing always leads with PAYG and Member Tiers.
   const urlPlanId = !isUnlimitedMode && rawUrlPlanId === UNLIMITED_PLAN.id ? '' : rawUrlPlanId;
+  // Links from /passes/ and Pricing lead with the Pass instead of deposits.
+  const urlPassId = isUnlimitedMode ? '' : requestedPassId(urlPlanId);
   // A top-up link without a plan replaces a plan chosen earlier.
   const urlTopup = parseTopupParam(window.location.search);
   if (urlTopup && !urlPlanId) clearPendingPlan();
@@ -364,13 +377,19 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     let memberTiers = normalizeMemberTiersCatalog(DEFAULT_MEMBER_TIERS_CATALOG);
     let rateCard = null;
     let tierValue = null;
+    let passCatalog = null;
+    let passCatalogFailed = false;
     const paintSignedOut = () => {
       const active = root.contains(document.activeElement) ? document.activeElement : null;
-      const focusAttr = ['data-account', 'data-prepaid', 'data-value-model', 'data-value-workload', 'data-open-unlimited', 'data-open-billing']
+      const focusAttr = ['data-account', 'data-prepaid', 'data-value-model', 'data-value-workload', 'data-open-unlimited', 'data-open-billing', 'data-pass-github']
         .find((name) => active?.hasAttribute(name));
       const focusValue = focusAttr ? active.getAttribute(focusAttr) : '';
       if (isUnlimitedMode) {
         root.innerHTML = `${renderSignedOutHtml(UNLIMITED_PLAN.id, undefined, signedOutOpts)}${renderBillingPointerCardHtml()}`;
+      } else if (urlPassId) {
+        root.innerHTML = `${renderPassSignedOutHtml(urlPassId, { catalog: passCatalog, failed: passCatalogFailed })}`;
+        // The sign-in card stands alone; the other states also point to Unlimited.
+        if (!root.innerHTML.includes('data-pass-github')) root.innerHTML += renderUnlimitedPointerCardHtml();
       } else {
         tierValue = liveTierValue(memberTiers, rateCard, tierValue);
         root.innerHTML = renderSignedOutHtml(targetPlan, undefined, {
@@ -390,6 +409,12 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       getPlansCatalog()
         .then((catalog) => {
           if (disposed) return;
+          if (urlPassId) {
+            passCatalog = catalog;
+            passCatalogFailed = !catalog || catalog.unavailable;
+            paintSignedOut();
+            return;
+          }
           if (!catalog || catalog.unavailable) return;
           // Re-render with the live member tiers, or with the legacy plans only
           // when the catalog clearly reports them (member tiers off). A 404,
@@ -399,12 +424,17 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
           memberTiers = live;
           paintSignedOut();
         })
-        .catch(() => { /* keep the built-in member-tier preview if the catalog fetch fails */ });
+        .catch(() => {
+          // Without a Pass link, the built-in member-tier preview stays.
+          if (disposed || !urlPassId) return;
+          passCatalogFailed = true;
+          paintSignedOut();
+        });
       getRateCard()
         .then((card) => {
           if (disposed) return;
           rateCard = card;
-          if (!memberTiers) return;
+          if (!memberTiers || urlPassId) return;
           const previous = tierValue;
           tierValue = liveTierValue(memberTiers, rateCard, previous);
           paintTierCardValues(root, {
@@ -428,6 +458,15 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         tierValue = picked;
         return;
       }
+      // The Pass card shows the same Privacy, Terms and privacy note as the sign-in dialog.
+      if (e.target.closest('[data-pass-github]')) {
+        startGitHubSignIn({ search: passReturnSearch(window.location.search) });
+        return;
+      }
+      if (e.target.closest('[data-pass-add-credits]')) {
+        clearPendingPlan();
+        return;
+      }
       if (e.target.closest('[data-account]')) {
         if (isUnlimitedMode) savePendingPlan(UNLIMITED_PLAN.id);
         openAccount?.();
@@ -446,21 +485,26 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   // checkout" screen so the buyer goes from the button to Stripe without
   // seeing the billing page load and scroll. Removed if checkout is not
   // started (used trial, sold out, error) or after a timeout.
+  let passCheckoutAsked = wantsPassCheckout(urlPassId, window.location.search);
   const autoCheckoutOverlay = (() => {
-    const asked = unlimitedAutoCheckoutKind(parseUnlimitedFunnelParams(window.location.search));
-    if (!asked || !isUnlimitedMode) return null;
+    const asked = isUnlimitedMode ? unlimitedAutoCheckoutKind(parseUnlimitedFunnelParams(window.location.search)) : '';
+    if (!asked && !passCheckoutAsked) return null;
     const node = document.createElement('div');
     node.className = 'unl-autocheckout';
     node.setAttribute('role', 'status');
     node.setAttribute('aria-live', 'polite');
     node.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--color-canvas);color:var(--color-ink);font:500 16px/1.5 var(--font-sans);text-align:center;padding:24px;';
     const initialPromo = resolveInitialPromoCode({ search: window.location.search });
-    const subLabel = initialPromo && asked !== 'trial'
+    const passPlan = passCheckoutAsked ? getPassTierById(urlPassId) : null;
+    const subLabel = passPlan
+      ? `${passPlan.name}: $${passPlan.priceUsd} a month until you cancel`
+      : initialPromo && asked !== 'trial'
       ? `Checking promo ${initialPromo}…`
       : (asked === 'trial' ? '$1 for 24 hours, then $29 a month' : asked === 'annual' ? '$290 a year' : '$29 a month');
     node.innerHTML = `<div style="width:28px;height:28px;border-radius:50%;border:3px solid var(--color-line-strong);border-top-color:var(--color-accent);animation:unl-spin .8s linear infinite"></div><div>Opening secure checkout…</div><div data-autocheckout-sub style="font-size:13px;color:var(--color-ink-3)"></div><button type="button" class="unl-autocheckout-escape" data-autocheckout-promo>Have a promo code? Edit before paying</button><style>@keyframes unl-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.unl-autocheckout [style*=unl-spin]{animation:none}}</style>`;
     const subEl = node.querySelector('[data-autocheckout-sub]');
     if (subEl) subEl.textContent = `${subLabel} · Stripe`;
+    if (passPlan) node.querySelector('[data-autocheckout-promo]')?.remove();
     document.body.appendChild(node);
     return node;
   })();
@@ -883,7 +927,8 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   if (isUnlimitedMode) {
     root.innerHTML = `${trialUsedSlotHtml}${sharedConfirmHtml}${unlimitedSectionHtml}${renderBillingPointerCardHtml()}`;
   } else {
-    root.innerHTML = `${trialUsedSlotHtml}${billingStatsHtml}<p class="hint billing-payout-error" data-payout-load-error role="status"></p><div data-billing-upgrade-slot></div>${sharedConfirmHtml}${memberTiersHtml}${addBalanceSectionHtml}${includedRatesStripHtml}<div data-unlimited-pointer-slot>${renderUnlimitedPointerCardHtml()}</div>${billingExtrasHtml}<div data-pass-panel-slot></div>`;
+    const passSlotHtml = '<div data-pass-panel-slot></div>';
+    root.innerHTML = `${urlPassId ? passSlotHtml : ''}${trialUsedSlotHtml}${billingStatsHtml}<p class="hint billing-payout-error" data-payout-load-error role="status"></p><div data-billing-upgrade-slot></div>${sharedConfirmHtml}${memberTiersHtml}${addBalanceSectionHtml}${includedRatesStripHtml}<div data-unlimited-pointer-slot>${renderUnlimitedPointerCardHtml()}</div>${billingExtrasHtml}${urlPassId ? '' : passSlotHtml}`;
   }
 
   const el = (name) => root.querySelector(`[data-${name}]`);
@@ -939,6 +984,98 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       ...passState,
       unlimitedUnavailable: lastPlan?.unlimited?.renewal_locked === true || lastPlan?.unlimited?.subscriptions_unavailable === true,
     });
+    if (urlPassId && !passPanelSlot.innerHTML) {
+      passPanelSlot.innerHTML = renderPassFallbackHtml(urlPassId, { catalog: lastPlanCatalog, ...passState });
+    }
+  }
+
+  /** GitHub sign-in replaces the key in this browser, so the buyer can save it first. */
+  function confirmPassAccountSwitch(tier) {
+    openPassPopup(passSwitchAccountHtml()).addEventListener('click', async (e) => {
+      const copy = e.target.closest?.('[data-pass-copy-key]');
+      if (copy) {
+        try {
+          await navigator.clipboard.writeText(loadKey());
+          copy.textContent = 'Copied. Keep it somewhere safe';
+        } catch {
+          copy.textContent = 'Could not copy. Find it in Account settings';
+        }
+      } else if (e.target.closest?.('[data-pass-github-switch]')) {
+        // Keeps a referral code that is still in the address.
+        const back = new URLSearchParams(window.location.search);
+        back.set('plan', tier);
+        back.set('go', 'checkout');
+        startGitHubSignIn({ search: passReturnSearch(back) });
+      }
+    });
+  }
+
+  /** Opens the card page for a Pass. Returns true when the browser is on its way there. */
+  async function startPassCheckout(tier, { auto = false } = {}) {
+    // A checkout that was ready too late to open by itself: this click opens it. Stripe keeps it for 35 minutes.
+    const intent = `${tier}:${passState.inviteCode}`;
+    const ready = passState.readyCheckout;
+    passState.readyCheckout = null;
+    if (ready?.intent === intent && Date.now() - ready.at < 25 * 60_000) {
+      window.location.assign(ready.url);
+      return true;
+    }
+    passState.busy = true;
+    passState.error = '';
+    passState.errorCode = '';
+    passState.notice = '';
+    paintPassPanel();
+    try {
+      const back = (result) => unlimitedReturnUrl(sanitizeConsoleReturnPath(`/console/balance/?plan=${tier}&checkout=${result}`));
+      const res = await createPassCheckout({
+        tier,
+        inviteCode: passState.inviteCode,
+        successUrl: back('success'),
+        cancelUrl: back('cancel'),
+        // New for every attempt: each session gets its own expiry, so Stripe refuses a reused key.
+        idempotencyKey: nextIdempotencyKey(),
+      });
+      if (closed) return false;
+      if (!isSafeStripeCheckoutUrl(res?.checkout_url)) {
+        passState.error = 'Checkout returned an unexpected link. Nothing was charged.';
+      } else if (auto && !autoCheckoutOverlay?.isConnected) {
+        // Too slow: the buyer is already using the page, so do not take them away from it.
+        passState.readyCheckout = { intent, url: res.checkout_url, at: Date.now() };
+        passState.notice = 'Your checkout is ready. Choose your Pass to continue.';
+      } else {
+        window.location.assign(res.checkout_url);
+        return true;
+      }
+    } catch (err) {
+      passState.errorCode = String(err?.code || '').trim().toLowerCase();
+      passState.error = passErrorMessage(err, 'Could not start Malibu Pass checkout.');
+      if (!closed && passState.errorCode === 'pass_reputation_required') {
+        openPassPopup(passNotEligibleHtml()).addEventListener('click', (e) => {
+          if (e.target.closest?.('[data-pass-github]')) confirmPassAccountSwitch(tier);
+        });
+      }
+    } finally {
+      passState.busy = false;
+      if (!closed) paintPassPanel();
+    }
+    return false;
+  }
+
+  // ?plan=pass&go=checkout (from /passes/ and Pricing): open the card page once the account has
+  // loaded. Tried once per visit; if anything is unclear, the buyer uses the button in the panel.
+  async function maybeStartPassCheckout() {
+    if (!passCheckoutAsked) return;
+    passCheckoutAsked = false;
+    // One attempt per link: Back from Stripe, a refresh or another tab must not open the card page again.
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('go');
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {}
+    // The opening screen timed out: do not take the buyer away from the page they now use.
+    if (!autoCheckoutOverlay?.isConnected) return;
+    const decision = passCheckoutDecision(urlPassId, { catalog: lastPlanCatalog, ...passState });
+    if (decision !== 'start' || !(await startPassCheckout(urlPassId, { auto: true }))) removeAutoCheckoutOverlay();
   }
 
   if (passPanelSlot && !isUnlimitedMode) {
@@ -980,25 +1117,16 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       }
       const checkoutBtn = e.target.closest('[data-pass-checkout]');
       if (checkoutBtn && !passState.busy) {
-        const tier = checkoutBtn.dataset.passCheckout;
-        passState.busy = true;
-        passState.error = '';
-        passState.errorCode = '';
-        passState.notice = '';
-        paintPassPanel();
+        await startPassCheckout(checkoutBtn.dataset.passCheckout);
+        return;
+      }
+      const copyBtn = e.target.closest('[data-pass-copy-setup]');
+      if (copyBtn) {
         try {
-          const res = await createPassCheckout({ tier, inviteCode: passState.inviteCode });
-          if (res?.checkout_url) {
-            window.location.assign(res.checkout_url);
-            return;
-          }
-          passState.error = 'Checkout link was missing. Please try again.';
-        } catch (err) {
-          passState.errorCode = String(err?.code || '').trim().toLowerCase();
-          passState.error = passErrorMessage(err, 'Could not start Malibu Pass checkout.');
-        } finally {
-          passState.busy = false;
-          paintPassPanel();
+          await navigator.clipboard.writeText(PASS_SETUP_PROMPT);
+          toast?.('Setup prompt copied. Paste it into your coding agent.');
+        } catch {
+          toast?.('Could not copy. Select the prompt and copy it by hand.', 'error');
         }
         return;
       }
@@ -1033,7 +1161,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         const res = await joinPassWaitlist({ tier: passState.waitlistTier, email: passState.waitlistEmail });
         passState.waitlistJoinedTier = res?.tier || passState.waitlistTier;
       } catch (err) {
-        passState.waitlistError = passErrorMessage(err, 'Could not join the Batch 2 waitlist.');
+        passState.waitlistError = passErrorMessage(err, 'Could not join the Round 2 waitlist.');
       } finally {
         passState.busy = false;
         paintPassPanel();
@@ -2728,7 +2856,15 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       } else if (planRes.status === 'fulfilled' && planRes.value?.pass) {
         passState.status = planRes.value.pass;
       }
+      const planLoaded = planRes.status === 'fulfilled' && planRes.value && !planRes.value.unavailable;
+      passState.unlimitedActive = planLoaded ? parseUnlimitedPlanSummary(planRes.value, lastPlanCatalog).active : null;
+      passState.unlimitedUnpaid = Boolean(planLoaded && !passState.unlimitedActive && parseUnlimitedSubscription(planRes.value).hasSubscription);
+      if (passState.checkoutPending && passState.status?.active === true) {
+        passState.checkoutPending = false;
+        passState.notice = 'Checkout complete.';
+      }
       paintPassPanel();
+      maybeStartPassCheckout();
     }
     if (balRes.status === 'fulfilled') {
       const account = balRes.value?.account_id;
@@ -4633,18 +4769,24 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   }
 
   // ---- ?checkout=success / ?checkout=cancel from Pass or Unlimited Stripe Checkout ----
-  const isPassReturn = rawUrlPlanId === 'pass' || rawUrlPlanId === 'pass_plus';
-  if (isPassReturn && unlParams.checkout) {
+  // unlParams is empty on Billing, so a Pass return reads the URL itself.
+  const passReturn = urlPassId ? parseUnlimitedFunnelParams(window.location.search).checkout : '';
+  if (passReturn) {
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('checkout');
       window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
     } catch {}
-    if (unlParams.checkout === 'success') {
+    if (passReturn === 'success') {
+      passState.checkoutPending = true;
       passState.notice = 'Checkout complete. Refreshing your Malibu Pass status…';
       toast?.('Malibu Pass checkout complete.');
       unlReturnTimers = [3000, 8000, 15000].map((ms) => setTimeout(() => {
-        if (!closed) refreshAll().catch(() => {});
+        if (closed) return;
+        if (ms === 15000 && passState.checkoutPending) {
+          passState.notice = 'Payment received. Your Pass can take a few minutes to show, so refresh this page and do not pay again. If the last seat sold while you paid, or the card was not accepted, we cancel the Pass and refund you automatically. Questions: team@malibu.tech.';
+        }
+        refreshAll().catch(() => {});
       }, ms));
     } else {
       passState.notice = 'Checkout cancelled. Nothing was charged.';
@@ -4675,6 +4817,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     if (!e.persisted || closed) return;
     if (unlState.busy) setUnlimitedBusy(false);
     stripeCheckoutKey = '';
+    removeAutoCheckoutOverlay();
     if (stripeCheckoutBusy) {
       stripeCheckoutBusy = false;
       paintStripeCardState();

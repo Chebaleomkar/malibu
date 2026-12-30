@@ -1145,7 +1145,7 @@ test('/unlimited/ static checkout hrefs carry go=checkout like the runtime hrefs
 
 test('go=checkout covers the Console with an opening-checkout screen until Stripe or a decision', () => {
   const balance = readFileSync(new URL('../console/views/balance.js', import.meta.url), 'utf8');
-  assert.match(balance, /const autoCheckoutOverlay = \(\(\) => \{\n\s*const asked = unlimitedAutoCheckoutKind\(parseUnlimitedFunnelParams\(window\.location\.search\)\);/);
+  assert.match(balance, /const autoCheckoutOverlay = \(\(\) => \{\n\s*const asked = isUnlimitedMode \? unlimitedAutoCheckoutKind\(parseUnlimitedFunnelParams\(window\.location\.search\)\) : '';/);
   assert.ok(balance.indexOf('const autoCheckoutOverlay') < balance.indexOf('<div class="billing-stats">'));
   assert.match(balance, /if \(decision === 'skip'\) \{ removeAutoCheckoutOverlay\(\); return; \}/);
   assert.match(balance, /removeAutoCheckoutOverlay\(\);\n\s*sayUnlimited\(formatUnlimitedSubscriptionError\(err, 'Could not start checkout\.'\), true\);/);
@@ -1508,9 +1508,9 @@ test('balance.js mounts cleanly in unlimited mode (signed-out and signed-in) wit
     export const formatTokenCount = (n) => String(n || 0);
     export const getAutoRecharge = async () => ({});
     export const getBalance = async () => ({ account_id: 'acct_123', credit_balance: 0, usdc_available: '0', held: '0', deposit_rails: ['base_usdc', 'stripe_card'], stripe_card: { enabled: true, min_topup_usd: 10, max_topup_usd: 500 } });
-    export const getMyPlan = async () => globalThis.__testPlan || ({ active: false, unlimited: { active: true, subscription_status: 'active', subscription_mode: 'monthly', subscription_seats: 1, agents: 1, max_concurrent_slots: 5, fair_use_units_per_day: 8000000, fair_use_units_24h: 120000, renewal_date_utc: '2027-02-01T00:00:00Z' } });
+    export const getMyPlan = async () => globalThis.__pass?.plan || globalThis.__testPlan || ({ active: false, unlimited: { active: true, subscription_status: 'active', subscription_mode: 'monthly', subscription_seats: 1, agents: 1, max_concurrent_slots: 5, fair_use_units_per_day: 8000000, fair_use_units_24h: 120000, renewal_date_utc: '2027-02-01T00:00:00Z' } });
     export const getPayoutSummary = async () => { throw new Error('should not fetch payout summary in unlimited mode'); };
-    export const getPlansCatalog = async () => ({ unlimited: { sales_enabled: true, sold_out: false, trial_enabled: true } });
+    export const getPlansCatalog = async () => globalThis.__pass?.catalog ?? ({ unlimited: { sales_enabled: true, sold_out: false, trial_enabled: true } });
     export const getRateCard = async () => ({ models: [] });
     export const getStake = async () => ({ daily_tokens_limit: 1000000 });
     export const getUsage = async () => ({ quota: { daily_tokens_limit: 1000000, used: 0 } });
@@ -1536,17 +1536,18 @@ test('balance.js mounts cleanly in unlimited mode (signed-out and signed-in) wit
     export const cancelCryptoPromoClaim = async () => ({});
     export const getUnlimitedBusyBehavior = async () => ({ busy_behavior: 'wait', slow_lane_overflow: false });
     export const updateUnlimitedBusyBehavior = async () => ({ busy_behavior: 'wait', slow_lane_overflow: false });
-    export const getPassStatus = async () => ({ active: false });
-    export const createPassCheckout = async () => ({});
+    export const getPassStatus = async () => globalThis.__pass?.status() ?? ({ active: false });
+    export const createPassCheckout = async (args) => globalThis.__pass?.checkout(args) ?? ({});
     export const setPassPaygFallback = async () => ({ active: false });
     export const cancelPassSubscription = async () => ({ active: false });
     export const joinPassWaitlist = async () => ({ joined: true, tier: 'pass' });
   `;
   const stubAuth = `
-    export const clearPendingPlan = () => {};
+    export const clearPendingPlan = () => { globalThis.__savedPending?.push('cleared'); };
     export const peekPendingPlan = () => '';
     export const sanitizeConsoleReturnPath = (p) => p;
     export const savePendingPlan = (p) => { globalThis.__savedPending.push(p); };
+    export const startGitHubSignIn = (opts) => { globalThis.__githubSignIn = opts; };
     export const takePendingPlan = () => globalThis.__testPendingPlan || '';
   `;
   const abs = (rel) => JSON.stringify(new URL(`../${rel}`, import.meta.url).href);
@@ -1558,6 +1559,7 @@ test('balance.js mounts cleanly in unlimited mode (signed-out and signed-in) wit
     .replace("'../budget-alerts.mjs'", abs('console/budget-alerts.mjs'))
     .replace("'../../src/plans-data.mjs'", abs('src/plans-data.mjs'))
     .replace("'../../src/qr-svg.mjs'", abs('src/qr-svg.mjs'))
+    .replace("'../../src/pass-signin.mjs'", abs('src/pass-signin.mjs'))
     .replace("'../../src/wallet-auth.mjs'", abs('src/wallet-auth.mjs'))
     .replace("'../../src/unlimited-config.mjs'", abs('src/unlimited-config.mjs'))
     .replace("'../../src/datalayer.mjs'", abs('src/datalayer.mjs'))
@@ -1587,7 +1589,8 @@ test('balance.js mounts cleanly in unlimited mode (signed-out and signed-in) wit
         toggle: (c, force) => { if (force === undefined ? !cls.has(c) : force) cls.add(c); else cls.delete(c); },
         contains: (c) => cls.has(c),
       },
-      addEventListener() {},
+      on: {},
+      addEventListener(type, fn) { (this.on[type] ||= []).push(fn); },
       removeEventListener() {},
       setAttribute() {},
       removeAttribute() {},
@@ -1631,6 +1634,7 @@ test('balance.js mounts cleanly in unlimited mode (signed-out and signed-in) wit
     savedPending: globalThis.__savedPending,
     sessionStorage: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'),
   };
+  const visits = [];
   try {
     globalThis.location = { origin: 'https://malibu.tech', search: '', href: 'https://malibu.tech/console/?view=unlimited' };
     globalThis.window = {
@@ -1694,7 +1698,7 @@ test('balance.js mounts cleanly in unlimited mode (signed-out and signed-in) wit
       const out = {
         hidden: barRoot.querySelector('[data-pass-confirm]').hidden,
         status: barRoot.querySelector('[data-pass-status]').textContent,
-        saved: [...savedPending],
+        saved: savedPending.filter((entry) => entry !== 'cleared'),
         deposit: store.get('malibu.unlimited_deposit'),
       };
       cleanup?.();
@@ -1721,7 +1725,160 @@ test('balance.js mounts cleanly in unlimited mode (signed-out and signed-in) wit
     const bal = read('console/views/balance.js');
     assert.match(bal, /function handoffUnlimitedToBalance\(rail = ''\) \{\s*savePendingPlan\(UNLIMITED_PLAN\.id\);\s*rememberUnlimitedDeposit\(rail \|\| unlState\.depositRail \|\| activeDepositRail\);/);
     assert.ok((bal.match(/handoffUnlimitedToBalance\(/g) || []).length >= 4);
+
+    // A Pass link while signed out leads with the Pass, not with deposits.
+    delete globalThis.__testPlan;
+    delete globalThis.__testPendingPlan;
+    globalThis.__testSignedIn = false;
+    globalThis.__savedPending = [];
+    globalThis.location.search = '?plan=pass_plus';
+    const passRoot = makeRoot();
+    let accountOpened = 0;
+    const unmountPass = mount(passRoot, { pageMode: 'balance', openAccount: () => { accountOpened += 1; } });
+    assert.match(passRoot.innerHTML, /Malibu Pass Plus[\s\S]*Checking seats/);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.match(passRoot.innerHTML, /Malibu Pass Plus is not on sale right now/);
+    assert.doesNotMatch(passRoot.innerHTML, /data-prepaid|Member Tiers|Sign in to add funds/);
+    passRoot.fire('click', { target: { closest: (sel) => (sel === '[data-account]' ? {} : null) } });
+    assert.equal(accountOpened, 1);
+    passRoot.fire('click', { target: { closest: (sel) => (sel === '[data-pass-add-credits]' ? {} : null) } });
+    assert.deepEqual(globalThis.__savedPending, ['pass_plus', 'cleared']);
+    unmountPass?.();
+
+    // Signed in, a buy link opens Stripe once; coming back from Stripe says what happened.
+    globalThis.__testSignedIn = true;
+    const appended = [];
+    globalThis.document.createElement = (tag) => {
+      const node = makeEl(tag);
+      node.remove = () => { node.isConnected = false; };
+      return node;
+    };
+    globalThis.document.body = { appendChild: (node) => { node.isConnected = true; appended.push(node); }, contains: () => false };
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+    const visit = async (search, { status = { active: false }, unlimited = { active: false }, checkout } = {}) => {
+      const log = { checkouts: [], went: [], urls: [], statusCalls: 0 };
+      globalThis.__pass = {
+        plan: { active: false, unlimited },
+        catalog: { plans: [], pass: { sales_enabled: true, waitlist_enabled: true, tiers: [{ tier: 'pass', price_cents: 499 }, { tier: 'pass_plus', price_cents: 999 }] } },
+        status: () => { log.statusCalls += 1; return status; },
+        checkout: (args) => { log.checkouts.push(args); return checkout(args); },
+      };
+      Object.assign(globalThis.location, { search, href: `https://malibu.tech/console/balance/${search}`, assign: (to) => log.went.push(to) });
+      globalThis.window.history.replaceState = (_s, _t, to) => log.urls.push(to);
+      const pageRoot = makeRoot();
+      const slotHtml = () => pageRoot.querySelector('[data-pass-panel-slot]')?.innerHTML || '';
+      const windowOn = {};
+      globalThis.window.addEventListener = (type, fn) => { windowOn[type] = fn; };
+      const stop = mount(pageRoot, { pageMode: 'balance', navigate() {} });
+      visits.push(stop);
+      await settle();
+      const buy = async (tier) => {
+        const btn = { disabled: false, dataset: { passCheckout: tier } };
+        const target = { closest: (sel) => (sel === '[data-pass-checkout]' ? btn : null) };
+        for (const fn of pageRoot.querySelector('[data-pass-panel-slot]').on.click) await fn({ target, preventDefault() {} });
+      };
+      return { log, html: slotHtml(), slotHtml, buy, windowOn, stop };
+    };
+    const STRIPE = 'https://checkout.stripe.com/c/pay/cs_test_1';
+
+    const bought = await visit('?plan=pass_plus&go=checkout', { checkout: () => ({ checkout_url: STRIPE }) });
+    assert.deepEqual(bought.log.went, [STRIPE]);
+    assert.equal(bought.log.checkouts.length, 1);
+    assert.equal(bought.log.checkouts[0].tier, 'pass_plus');
+    assert.ok(bought.log.checkouts[0].idempotencyKey);
+    assert.match(bought.log.checkouts[0].successUrl, /plan=pass_plus&checkout=success$/);
+    assert.ok(bought.log.urls.some((to) => !/go=checkout/.test(to)), 'go=checkout leaves the address');
+    // Back from Stripe with the page restored: the screen is gone, and a second try is a new checkout.
+    bought.windowOn.pageshow({ persisted: true });
+    assert.equal(appended.at(-1).isConnected, false, 'the opening screen is gone after Back');
+    await settle();
+    await bought.buy('pass_plus');
+    assert.equal(bought.log.checkouts.length, 2);
+    assert.notEqual(bought.log.checkouts[0].idempotencyKey, bought.log.checkouts[1].idempotencyKey);
+    bought.stop?.();
+
+    // Ready only after the opening screen timed out: no surprise redirect, and the next click opens it.
+    let answer;
+    const slow = await visit('?plan=pass&go=checkout', { checkout: () => new Promise((r) => { answer = r; }) });
+    assert.equal(slow.log.checkouts.length, 1);
+    appended.at(-1).remove();
+    answer({ checkout_url: STRIPE });
+    await settle();
+    assert.deepEqual(slow.log.went, []);
+    assert.match(slow.slotHtml(), /Your checkout is ready/);
+    await slow.buy('pass');
+    assert.deepEqual(slow.log.went, [STRIPE]);
+    assert.equal(slow.log.checkouts.length, 1);
+    slow.stop?.();
+
+    // The prepared checkout is only for the same Pass, and only while Stripe still keeps it.
+    for (const change of ['tier', 'time']) {
+      const kept = await visit('?plan=pass&go=checkout', { checkout: () => new Promise((r) => { answer = r; }) });
+      appended.at(-1).remove();
+      answer({ checkout_url: STRIPE });
+      await settle();
+      const realNow = Date.now;
+      if (change === 'time') Date.now = () => realNow() + 26 * 60_000;
+      const again = kept.buy(change === 'tier' ? 'pass_plus' : 'pass');
+      Date.now = realNow;
+      answer({ checkout_url: `${STRIPE}_new` });
+      await again;
+      assert.deepEqual(kept.log.went, [`${STRIPE}_new`], change);
+      assert.equal(kept.log.checkouts.length, 2, change);
+      kept.stop?.();
+    }
+
+    const refused = await visit('?plan=pass&go=checkout', { checkout: () => { throw Object.assign(new Error('no'), { code: 'pass_reputation_required' }); } });
+    assert.deepEqual(refused.log.went, []);
+    assert.equal(appended.filter((n) => n.className === 'unl-autocheckout').at(-1).isConnected, false, 'the opening screen is gone');
+    const popup = appended.at(-1);
+    assert.equal(popup.className, 'pass-pop');
+    assert.equal(popup.isConnected, true);
+    assert.match(popup.innerHTML, /This account can't buy a Pass yet[\s\S]*180 days old[\s\S]*Nothing was charged/);
+    const press = (node, hit) => node.on.click.forEach((fn) => fn({ target: { closest: (sel) => (sel === hit ? {} : null) } }));
+    press(popup, '[data-pass-github]');
+    assert.equal(globalThis.__githubSignIn, undefined, 'first the buyer can save the current key');
+    const saveKeyStep = appended.at(-1);
+    assert.match(saveKeyStep.innerHTML, /Save your current key first[\s\S]*Copy current key[\s\S]*Continue with GitHub/);
+    globalThis.location.search = '?view=balance&ref=friend';
+    press(saveKeyStep, '[data-pass-github-switch]');
+    assert.deepEqual(globalThis.__githubSignIn, { search: '?view=balance&ref=friend&plan=pass&go=checkout' });
+    delete globalThis.__githubSignIn;
+    refused.stop?.();
+
+    const odd = await visit('?plan=pass&go=checkout', { checkout: () => ({ checkout_url: 'https://example.com/pay' }) });
+    assert.deepEqual(odd.log.went, [], 'only Stripe checkout links are opened');
+    assert.match(odd.html, /unexpected link\. Nothing was charged/);
+    odd.stop?.();
+
+    const holder = await visit('?plan=pass&go=checkout', { status: { active: true, tier: 'pass' }, checkout: () => ({ checkout_url: STRIPE }) });
+    assert.equal(holder.log.checkouts.length, 0);
+    holder.stop?.();
+
+    const covered = await visit('?plan=pass&go=checkout', { unlimited: { active: true }, checkout: () => ({ checkout_url: STRIPE }) });
+    assert.equal(covered.log.checkouts.length, 0);
+    assert.match(covered.html, /You already have Unlimited/);
+    covered.stop?.();
+
+    const overdue = await visit('?plan=pass&go=checkout', { unlimited: { active: false, subscription_status: 'past_due' }, checkout: () => ({ checkout_url: STRIPE }) });
+    assert.equal(overdue.log.checkouts.length, 0);
+    assert.match(overdue.html, /without a completed payment/);
+    assert.doesNotMatch(overdue.html, /You already have Unlimited/);
+    overdue.stop?.();
+
+    const paid = await visit('?plan=pass&checkout=success', { checkout: () => ({}) });
+    assert.match(paid.html, /Checkout complete\. Refreshing your Malibu Pass status/);
+    assert.equal(paid.log.checkouts.length, 0);
+    assert.ok(paid.log.urls.some((to) => !/checkout=/.test(to)), 'checkout=success leaves the address');
+    paid.stop?.();
+
+    const cancelled = await visit('?plan=pass&checkout=cancel', { checkout: () => ({}) });
+    assert.match(cancelled.html, /Checkout cancelled\. Nothing was charged/);
+    cancelled.stop?.();
   } finally {
+    // A failed check must not leave a page polling, or the test run would hang.
+    visits.forEach((stop) => stop?.());
+    delete globalThis.__pass;
     globalThis.window = prev.window;
     globalThis.document = prev.document;
     globalThis.location = prev.location;

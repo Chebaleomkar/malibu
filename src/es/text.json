@@ -837,8 +837,9 @@
   "~{0}B/mo pace · {1}M req": "Ritmo de ~{0} mil M/mes · {1} M sol.",
   "~{0}T/mo pace · {1}M req": "Ritmo de ~{0} billones/mes · {1} M sol.",
   "[0] with promo [1] (checked at checkout). Cancel in {0} click anytime.": "[0] con el código [1] (se comprueba al pagar). Cancela en {0} clic cuando quieras.",
-  "Malibu Pass": "Malibu Pase",
+  "Malibu Pass": "Malibu Pass",
   "Hard-capped monthly plans": "Planes mensuales con tope fijo",
-  "No {0}-hour or weekly lockouts. Stops at {1}% unless you enable PAYG overflow.": "Sin bloqueos de {0} horas ni semanales. Se detiene al {1}% salvo que actives el desborde de pago por uso.",
+  "A fixed amount of DeepSeek usage every month. Stops at {0}% unless you enable PAYG overflow. [0]": "Una cantidad fija de uso de DeepSeek cada mes. Se detiene al {0}% salvo que actives el desborde de pago por uso. [0]",
+  "See Malibu Pass": "Ver Malibu Pass",
   "{0} free reqs/day on GPT-{1} Luna for verified accounts, {2}/day on funded, Starter, and Builder tiers, {3}/day on Pro, Max, and Unlimited Plan": "{0} solicitudes gratis/día en GPT-{1} Luna para cuentas verificadas, {2}/día en cuentas con saldo y niveles Starter y Builder, {3}/día en Pro, Max y Plan Unlimited"
 }
