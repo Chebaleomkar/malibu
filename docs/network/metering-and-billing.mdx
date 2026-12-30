@@ -88,12 +88,13 @@ That example is a second turn that reused the first turn's prefix. `cached_promp
 
 ### Early disconnects
 
-On router, frontier and TEE models, a pay-as-you-go request that you drop before usage is reported can still be charged, without the cache discount:
+A pay-as-you-go request that you drop before usage is reported can still be charged, without the cache discount:
 
-* **Streaming:** an upper estimate of the prompt, plus the output delivered so far.
-* **Non-streaming:** up to the full amount reserved: the maximum prompt estimate plus your whole `max_tokens`, or the model's output limit if you don't set it.
+* **Router and frontier models, streaming:** an upper estimate of the prompt, plus the output delivered so far.
+* **Router and frontier models, non-streaming:** up to the full amount reserved: the maximum prompt estimate plus your whole `max_tokens`, or a default output limit if you don't set it.
+* **TEE models:** up to the full amount reserved, even when streaming, because Malibu cannot read the sealed answer. The model's full output limit is reserved unless you send the `X-Malibu-Max-Tokens` header.
 
-Claude requests that use `cache_control` bill that prompt at 1.25x. For long answers, stream, set `max_tokens`, and allow a long client timeout.
+Claude requests that use `cache_control` bill that prompt at 1.25x. [Apple Silicon pool](/network/trust-disclosure) requests bill only for the delivered part.
 
 ## Verified model settlement
 
