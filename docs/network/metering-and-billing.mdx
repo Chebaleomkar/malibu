@@ -67,7 +67,7 @@ Cached prompt tokens are billed at the row's `prompt_cache_hit_rate_per_mtok` au
 * **Apple Silicon pool models:** authenticated text chat completions carry an automatic prefix-cache key, so a Mac can reuse its KV cache for a repeated prompt prefix. Reused tokens bill at the cache-hit rate on the request's first routing attempt. A retry on another provider bills at the full prompt rate.
 * **Claude cache writes:** caching on Claude models uses the `cache_control` breakpoints you send to `/v1/messages`. Tokens written to the cache bill at **1.25x** the prompt rate, and later reads bill at the cache-hit rate.
 
-A cache hit is never guaranteed. All other prompt tokens bill at the full prompt rate. If you disconnect before usage is reported, the request can bill without the cache discount. On the Apple Silicon pool, sending `X-MacProvider-Conversation` asks the router to prefer the provider that served the earlier turn, which can make a hit more likely. See [Sticky conversations](/guides/sticky-conversations).
+A cache hit is never guaranteed. All other prompt tokens bill at the full prompt rate. Requests you drop early can miss the discount: see [Early disconnects](#early-disconnects). On the Apple Silicon pool, sending `X-MacProvider-Conversation` asks the router to prefer the provider that served the earlier turn, which can make a hit more likely. See [Sticky conversations](/guides/sticky-conversations).
 
 The `usage` object reports cached tokens in:
 
@@ -85,6 +85,15 @@ The `usage` object reports cached tokens in:
 ```
 
 That example is a second turn that reused the first turn's prefix. `cached_prompt_tokens` is `0` when nothing was billed at the cache-hit rate. On streaming responses it appears in the final usage chunk. Details: [Usage object](/api/usage-object).
+
+### Early disconnects
+
+On router, frontier and TEE models, a pay-as-you-go request that you drop before usage is reported can still be charged, without the cache discount:
+
+* **Streaming:** an upper estimate of the prompt, plus the output delivered so far.
+* **Non-streaming:** up to the full amount reserved: the maximum prompt estimate plus your whole `max_tokens`, or the model's output limit if you don't set it.
+
+Claude requests that use `cache_control` bill that prompt at 1.25x. For long answers, stream, set `max_tokens`, and allow a long client timeout.
 
 ## Verified model settlement
 

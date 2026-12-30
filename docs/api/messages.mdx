@@ -89,8 +89,8 @@ print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
 
 * `usage.cache_creation_input_tokens` counts tokens written to the cache, billed at 1.25x the prompt rate. `usage.cache_read_input_tokens` counts tokens read from it, billed at the cache-hit rate. `usage.input_tokens` excludes both. When streaming, read the final counts from `message_delta`.
 * **Lifetime:** about 5 minutes. `ttl` is accepted but not used. If your requests are further apart, each one can write the cache again at 1.25x without earning the cache-hit rate, which costs more than not caching.
-* **Not used:** breakpoints on `tools`, `tool_use`, `image` and thinking blocks, and text breakpoints in a user message that contains an image. They return no error. Very short prefixes are not cached either. If nothing else is cached, both cache counts stay at `0`.
-* **Early disconnects:** if you use `cache_control` on pay-as-you-go and disconnect before usage is reported, the whole estimated prompt can bill at 1.25x.
+* **Not used:** breakpoints on `tools`, `tool_use`, `image` and thinking blocks, text inside a `tool_result` (mark the `tool_result` block itself), and text breakpoints in a user message that contains an image, including inside a `tool_result`. They return no error. Very short prefixes are not cached either. If nothing else is cached, both cache counts stay at `0`.
+* **Early disconnects:** with `cache_control` on pay-as-you-go, the whole prompt can bill at 1.25x if you disconnect before usage is reported, plus output. Without `stream: true`, that can be your full `max_tokens`. See [Early disconnects](/network/metering-and-billing#early-disconnects).
 * Caches are never shared between API keys. A cache hit is not guaranteed.
 * Other models ignore `cache_control` and may reuse a repeated prefix automatically. See [Prefix-cache billing](/network/metering-and-billing#prefix-cache-billing).
 
