@@ -138,7 +138,7 @@ Supported schema features and limits: [Structured output](/agentic/structured-ou
 
 ## Prompt-cache reuse and sticky conversations
 
-Repeated scaffolds (the same system prompt and tools) are cached automatically, with no client change. `usage.prompt_tokens_details.cached_tokens` reports the reuse, and those tokens bill at the **cache-hit rate**.
+Repeated scaffolds (the same system prompt and tools) are cached automatically on most models, with no client change. `usage.prompt_tokens_details.cached_tokens` reports the reuse, and those tokens bill at the **cache-hit rate** (on Apple Silicon pool models, on the request's first routing attempt). Claude models cache only through the `cache_control` breakpoints you send to `/v1/messages`.
 
 On Apple Silicon pool models, you can also ask the router to prefer the provider that served earlier turns, which can make a hit more likely. Send a stable tag in `X-MacProvider-Conversation`:
 
@@ -152,7 +152,7 @@ client_sticky = OpenAI(
 history = [{"role": "user", "content": "Summarize our plan so far."}]
 
 resp = client_sticky.chat.completions.create(
-    model="llama-3.2-3b-instruct",
+    model="glm-5.3-flash-uncensored",
     messages=history,  # your full message list, resent each turn
 )
 print(resp.usage.prompt_tokens_details.cached_tokens if resp.usage.prompt_tokens_details else 0)

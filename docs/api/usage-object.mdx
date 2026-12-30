@@ -28,7 +28,7 @@ A live second turn from 23 Sep 2026 that sent a sticky conversation tag:
 | `prompt_tokens_details.cached_tokens`  | Prompt tokens the provider **actually reused** from its cache. Includes automatic prefix-cache hits. |
 | `cached_prompt_tokens`                 | Apple Silicon pool only: prompt tokens **billed at the cache-hit rate**.                             |
 
-On the Apple Silicon pool, the two cache fields can differ. `cached_tokens` counts every prefix reuse. `cached_prompt_tokens` counts only reuse that earned the discount. Router, frontier and TEE models return only `cached_tokens`.
+On the Apple Silicon pool, use `cached_prompt_tokens` to see what was billed at the discounted rate. Router, frontier and TEE models return only `cached_tokens`.
 
 The object may also include a model-hash diagnostic field. Ignore fields you don't use.
 

@@ -19,7 +19,7 @@ Malibu offers two levels of prompt-cache reuse:
 
 For authenticated requests, the gateway derives a prefix-cache key from your request's scaffold: the system prompt and `tools`, or the messages up to the first user turn. It uses that key without any client change. When a provider already holds that prefix, it can skip re-reading it, and `prompt_tokens_details.cached_tokens` reports the reuse. This is the field OpenAI-compatible agents read as cache reads.
 
-Automatic hits are billed at the cache-hit rate. The key is scoped to your account, and it does not change which provider serves the request.
+Automatic hits are billed at the cache-hit rate. The key is scoped to your account and API key. On the Apple Silicon pool, it does not change which provider serves the request. Claude models cache only through the `cache_control` breakpoints you send to `/v1/messages`.
 
 ## Sticky conversation tag
 
@@ -38,7 +38,7 @@ client_sticky = OpenAI(
 
 # Turn 1: cold prefix
 resp1 = client_sticky.chat.completions.create(
-    model="llama-3.2-3b-instruct",
+    model="glm-5.3-flash-uncensored",
     messages=[
         {"role": "system", "content": "You are a code review assistant."},
         {"role": "user", "content": "Explain the SOLID principles."},
@@ -47,7 +47,7 @@ resp1 = client_sticky.chat.completions.create(
 
 # Turn 2: same tag; if the sticky provider serves it, the shared prefix is reused
 resp2 = client_sticky.chat.completions.create(
-    model="llama-3.2-3b-instruct",
+    model="glm-5.3-flash-uncensored",
     messages=[
         {"role": "system", "content": "You are a code review assistant."},
         {"role": "user", "content": "Explain the SOLID principles."},
@@ -57,13 +57,13 @@ resp2 = client_sticky.chat.completions.create(
 )
 
 u = resp2.usage
-print(u.prompt_tokens, u.prompt_tokens_details.cached_tokens, getattr(u, "cached_prompt_tokens", 0))
+print(u.prompt_tokens, u.prompt_tokens_details.cached_tokens if u.prompt_tokens_details else 0)
 ```
 
 In a live two-turn check on 23 Sep 2026 where the sticky provider served turn 2, it reported `"prompt_tokens": 53, "cached_prompt_tokens": 41, "prompt_tokens_details": {"cached_tokens": 41}` on turn 2.
 
 <Note>
-  The header name uses an `X-MacProvider-` prefix. That is the wire name the gateway accepts. There is no `X-Malibu-Conversation` alias.
+  The header name uses an `X-MacProvider-` prefix. The gateway also accepts `X-Malibu-Conversation`. Send only one of the two.
 </Note>
 
 ## How it works
@@ -76,7 +76,7 @@ In a live two-turn check on 23 Sep 2026 where the sticky provider served turn 2,
 
 ## Privacy trade-off
 
-When it wins, stickiness routes more of one conversation to one provider. `/v1/models` states this directly: that provider can observe and correlate more of your traffic than under default routing. Omit the tag if that matters more than a better chance of a cache hit.
+When it wins, stickiness routes more of one conversation to one provider. `/v1/models` states this directly: that provider can observe and correlate more of your traffic than under default routing. Omit the tag if that matters more than a better chance of a cache hit. Without a tag, the serving Mac may still keep an encrypted automatic prompt cache for a limited time. See [Trust disclosure](/network/trust-disclosure).
 
 To clear your sticky routing state, call:
 
