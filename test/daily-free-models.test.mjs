@@ -15,6 +15,7 @@ import {
   isFreeModelUnlocked,
   parseFreeAccessAccountStatus,
   renderDailyFreeModelsPanelHtml,
+  renderFreeUsageStripHtml,
 } from '../console/free-access-helpers.mjs';
 import { renderQuotaExhaustedCtaHtml } from '../console/keys-snippets.mjs';
 import { unifiedModelMatchesFilter } from '../src/models-data.mjs';
@@ -409,4 +410,92 @@ test('renderDailyFreeModelsPanelHtml renders live usage bar, Your tier highlight
   const exhaustedHtml = renderDailyFreeModelsPanelHtml({ models: sampleModels, freeAccessStatus: exhaustedStatus });
   assert.ok(exhaustedHtml.includes('25 / 25 reqs used today · Daily cap reached · resets 00:00 UTC'));
   assert.ok(exhaustedHtml.includes('free-usage-fill is-exhausted'));
+});
+
+test('guest/demo views load public catalog so demo tokens never hide -free models', () => {
+  const read = (rel) => readFileSync(join(process.cwd(), rel), 'utf8');
+  const dashboard = read('console/views/dashboard.js');
+  const limits = read('console/views/limits.js');
+  const models = read('console/views/models.js');
+
+  assert.match(dashboard, /\blistPublicModels\b/);
+  assert.match(dashboard, /if \(authMode\(\) !== 'key'\) \{\s*const modelsResp = await listPublicModels\(\)\.catch\(\(\) => listModels\(\)\.catch\(\(\) => null\)\);/);
+
+  assert.match(limits, /\blistPublicModels\b/);
+  assert.match(limits, /if \(authMode\(\) !== 'key'\) \{\s*const modelsResp = await listPublicModels\(\)\.catch\(\(\) => listModels\(\)\.catch\(\(\) => null\)\);/);
+
+  assert.match(models, /\blistPublicModels\b/);
+  assert.match(models, /const isKeyAuth = authMode\(\) === 'key';/);
+  assert.match(models, /isKeyAuth\s*\?\s*listModels\(\)\s*:\s*listPublicModels\(\)\.catch\(\(\) => listModels\(\)\)/);
+  assert.match(models, /isKeyAuth \? getMyPlan\(\)\.catch\(\(\) => null\) : Promise\.resolve\(null\)/);
+});
+
+test('renderFreeUsageStripHtml covers disabled, unentitled, normal, warn, exhausted, and escaping states', () => {
+  assert.equal(renderFreeUsageStripHtml({ freeAccessStatus: null }), '');
+  assert.equal(renderFreeUsageStripHtml({ freeAccessStatus: parseFreeAccessAccountStatus({ free_access: { enabled: false } }) }), '');
+
+  const unentitled = renderFreeUsageStripHtml({
+    freeAccessStatus: parseFreeAccessAccountStatus({ free_access: { enabled: true, tier: 'none', entitled: false } }),
+    extraClass: 'free-usage-box--table',
+  });
+  assert.ok(unentitled.includes('data-free-usage-unentitled'));
+  assert.ok(unentitled.includes('free-usage-box--table'));
+  assert.ok(unentitled.includes('Starter Plan or Builder Plan'));
+
+  const ok = renderFreeUsageStripHtml({
+    freeAccessStatus: parseFreeAccessAccountStatus({
+      free_access: { enabled: true, tier: 'test_drive', entitled: true, daily_limit: 25, used_today: 7, remaining_today: 18 },
+    }),
+    extraClass: 'free-usage-box--table',
+  });
+  assert.ok(ok.includes('data-free-usage-bar'));
+  assert.ok(ok.includes('Today\'s free usage (Test Drive)'));
+  assert.ok(ok.includes('7 / 25 reqs used · 18 left · resets 00:00 UTC'));
+  assert.equal(ok.includes('is-warn'), false);
+  assert.equal(ok.includes('is-exhausted'), false);
+
+  const warn = renderFreeUsageStripHtml({
+    freeAccessStatus: parseFreeAccessAccountStatus({
+      free_access: { enabled: true, tier: 'entry_paid', entitled: true, daily_limit: 100, used_today: 85, remaining_today: 15 },
+    }),
+  });
+  assert.ok(warn.includes('free-usage-fill is-warn'));
+  assert.ok(warn.includes('85 / 100 reqs used · 15 left · resets 00:00 UTC'));
+
+  const exhausted = renderFreeUsageStripHtml({
+    freeAccessStatus: parseFreeAccessAccountStatus({
+      free_access: { enabled: true, tier: 'test_drive', entitled: true, daily_limit: 25, used_today: 25, remaining_today: 0 },
+    }),
+  });
+  assert.ok(exhausted.includes('free-usage-fill is-exhausted'));
+  assert.ok(exhausted.includes('25 / 25 reqs used · Daily cap reached · resets 00:00 UTC'));
+
+  const xss = renderFreeUsageStripHtml({
+    freeAccessStatus: {
+      enabled: true,
+      entitled: true,
+      tierLabel: '<script>alert(1)</script>',
+      usedToday: 1,
+      dailyLimit: 25,
+      remainingToday: 24,
+      pct: 4,
+      isWarn: false,
+      isExhausted: false,
+    },
+  });
+  assert.equal(xss.includes('<script>'), false);
+  assert.ok(xss.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+});
+
+test('models view renders live remaining cap when unlocked, locked ID without copy button, and FREE filter usage strip', () => {
+  const models = readFileSync(join(process.cwd(), 'console/views/models.js'), 'utf8');
+  assert.match(models, /data-free-usage-slot/);
+  assert.match(models, /activeFilter !== 'free' \|\| !freeAccessStatus\?\.enabled/);
+  assert.match(models, /renderFreeUsageStripHtml\(\{/);
+  assert.match(models, /\$\{freeAccessStatus\.remainingToday\} left today · \$\{freeAccessStatus\.dailyLimit\} reqs\/day/);
+  assert.match(models, /Requires \$\{esc\(freeAccess\.requirement\)\}/);
+  assert.match(models, /freeStatusActive && !freeUnlocked\s*\?\s*`<span class="pricing-id-locked"[\s\S]*?<code class="pricing-id-code">\$\{esc\(item\.id\)\}<\/code><span class="pricing-id-locked-hint">Locked<\/span><\/span>`/);
+  assert.match(models, /data-free-model-state="\$\{freeUnlocked \? 'unlocked' : 'locked'\}"/);
+  // Signed-out / absent status keeps fallback pills
+  assert.match(models, /freeModelLimitLabel\(freeAccess\).*freeModelOpenTo\(freeAccess\)/);
 });
