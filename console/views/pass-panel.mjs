@@ -120,10 +120,12 @@ export function renderPassPanelHtml({
   waitlistJoinedTier = '',
   waitlistError = '',
   waitlistOpen = false,
+  unlimitedUnavailable = false,
 } = {}) {
   const passCatalog = normalizePassCatalog(catalog);
   const active = Boolean(status && status.active === true);
-  if (!active && !passCatalog.visible) return '';
+  // No offer to an account that cannot have the Pass.
+  if (!active && (!passCatalog.visible || status?.renewal_locked === true || status?.subscriptions_unavailable === true)) return '';
 
   const bonusText = PASS_BONUS_MODELS.map((m) => `${m.name} (${m.note})`).join(' · ');
 
@@ -136,7 +138,7 @@ export function renderPassPanelHtml({
     const slots = Number(status.max_concurrent_slots) || spec.maxConcurrentSlots;
     const rpm = Number(status.rpm_limit) || spec.rpmLimit;
 
-    const nudgeHtml = metrics.showUnlimitedNudge
+    const nudgeHtml = metrics.showUnlimitedNudge && !unlimitedUnavailable && status.subscriptions_unavailable !== true
       ? `<div class="pass-nudge" data-pass-unlimited-nudge>
           <div>
             <strong>${metrics.nudgeReason === 'monthly' ? `You have used ${Math.round(metrics.periodPct)}% of your monthly Pass cap.` : 'You are close to the Day-1 (10%) ramp limit.'}</strong>
@@ -177,6 +179,7 @@ export function renderPassPanelHtml({
         </label>
         ${cancelControl}
       </div>
+      ${cancelling && status.renewal_locked === true ? `<p class="hint" data-pass-not-renewed>Malibu does not renew this plan. It works until ${escapePassHtml(periodEnd || 'the end of this period')}, and you will not be charged for it again. After that you can still use pay as you go.</p>` : ''}
       ${error ? `<p class="hint pass-error-msg" role="alert">${escapePassHtml(error)}</p>` : ''}
       ${notice ? `<p class="hint" role="status">${escapePassHtml(notice)}</p>` : ''}
     </section>`;
