@@ -52,7 +52,7 @@ Example response:
   "content": [{"type": "text", "text": "Hello!"}],
   "stop_reason": "end_turn",
   "stop_sequence": null,
-  "usage": {"input_tokens": 39, "output_tokens": 2}
+  "usage": {"input_tokens": 39, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 2}
 }
 ```
 
@@ -67,6 +67,30 @@ Example response:
 * `tools[]` with `input_schema`, and `tool_choice`: `auto`, `any`, `tool` and `none`, on models that list them in `capabilities.tool_choice` on [`/v1/models`](/api/models) (`any` is listed there as `required`, `tool` as `named`)
 * `stream`, which emits `message_start`, `content_block_start` / `_delta` / `_stop`, `message_delta`, and `message_stop`. Tool arguments stream as `input_json_delta`.
 * `stop_sequences`, `temperature`, `top_p`
+* `cache_control` breakpoints on `system` and `messages` content blocks. See [Prompt caching on Claude models](#prompt-caching-on-claude-models)
+
+## Prompt caching on Claude models
+
+Claude models cache only the prefixes you mark. Add `"cache_control": {"type": "ephemeral"}` to a `system` or `messages` content block, and resend the same prefix on the next request:
+
+```python theme={null}
+msg = client.messages.create(
+    model="claude-sonnet-5.5",
+    max_tokens=256,
+    system=[{
+        "type": "text",
+        "text": long_instructions,  # your long, unchanging prefix
+        "cache_control": {"type": "ephemeral"},
+    }],
+    messages=[{"role": "user", "content": "Say hi"}],
+)
+print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
+```
+
+* `usage.cache_creation_input_tokens` counts tokens written to the cache, billed at 1.25x the prompt rate. `usage.cache_read_input_tokens` counts tokens read from it, billed at the cache-hit rate. `usage.input_tokens` excludes both.
+* Breakpoints on `tools` are accepted but not used, and so is `ttl`: every breakpoint gets the default lifetime.
+* Caches are never shared between API keys. A cache hit is not guaranteed.
+* Other models ignore `cache_control` and may reuse a repeated prefix automatically. See [Prefix-cache billing](/network/metering-and-billing#prefix-cache-billing).
 
 ## Rejected
 
