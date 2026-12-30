@@ -92,7 +92,8 @@ A pay-as-you-go request that you drop before usage is reported can still be char
 
 * **Router and frontier models, streaming:** an upper estimate of the prompt, plus the output delivered so far.
 * **Router and frontier models, non-streaming:** up to the full amount reserved: the maximum prompt estimate plus your whole `max_tokens`, or a default output limit if you don't set it.
-* **TEE models:** up to the full amount reserved, even when streaming, because Malibu cannot read the sealed answer. The model's full output limit is reserved unless you send the `X-Malibu-Max-Tokens` header.
+* **TEE models, streaming (`X-Malibu-Stream: true`):** if you cancel before the response starts, you are charged an upper estimate of the prompt only, without the cache discount (or zero if the request had not been dispatched yet). If you drop mid-answer before usage is reported, you are charged an upper estimate of the prompt plus a byte-based estimate of the sealed ciphertext relayed so far, capped at the reserved output limit (`X-Malibu-Max-Tokens` if sent, otherwise the model's full output limit).
+* **TEE models, non-streaming (or without a streaming header):** up to the full amount reserved if you cancel before the response starts, because Malibu cannot verify `stream: true` inside the sealed body. Sending `X-Malibu-Stream: true` requires `stream: true` in the sealed request.
 
 Claude requests that use `cache_control` bill that prompt at 1.25x. [Apple Silicon pool](/network/trust-disclosure) requests bill only for the delivered part.
 
