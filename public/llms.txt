@@ -7,7 +7,7 @@
 - [Models & Pricing](https://malibu.tech/models/): Uncensored (abliterated) and frontier models across text, code, reasoning, and tools, with published USD per-million-token rates and cached prompt discounts.
 - Highlighted flagship & coding routes:
   - `deepseek-v4.1-flash-1214`: $0.099 in / $0.395 out ($0.002 cached) per 1M tokens.
-  - `deepseek-v4.1-flash`: $0.042 in / $0.175 out ($0.006 cached) per 1M tokens.
+  - `deepseek-v4.1-flash`: $0.042 in / $0.175 out ($0.0025 cached) per 1M tokens.
   - Frontier models including Claude, GPT, Gemini, DeepSeek V4.1, Kimi K3/K3.1, GLM 5.2/5.3, and Qwen 3/4.
 - Highlighted uncensored & TEE routes:
   - `deepseek-v4.1-flash-1214-uncensored`: $0.14 in / $0.48 out ($0.024 cached) per 1M tokens.
