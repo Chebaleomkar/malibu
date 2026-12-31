@@ -1,6 +1,7 @@
 // /passes/: shows whether Malibu Pass and Pass Plus can be bought right now.
 // The page never guesses: until the live plan catalog says otherwise it stays on "opens soon".
 import { PASS_PLANS, UNLIMITED_SEAT_PRICE_USD, normalizePassCatalog } from './plans-data.mjs';
+import { passSalesText } from './pass-sale.mjs';
 import { appendAttributionParams } from './referral-attribution.mjs';
 import { fitMonth, passPageState, passTierView, seatRows, tokenLabel } from './passes-state.mjs';
 import { wirePassSignIn } from './pass-signin.mjs';
@@ -47,6 +48,11 @@ function playFill(lot, taken) {
 function render(data) {
   const catalog = normalizePassCatalog(data);
   root.dataset.state = passPageState(catalog);
+  // The invite rules show only while inviting friends works.
+  root.toggleAttribute('data-line', catalog.waitlistLine && catalog.tiers.some((t) => t.ctaMode === 'waitlist'));
+  const saleText = passSalesText(catalog.tiers);
+  root.toggleAttribute('data-sale', Boolean(saleText));
+  for (const el of root.querySelectorAll('[data-sale-text]')) el.textContent = saleText;
   for (const plan of PASS_PLANS) {
     const view = passTierView(plan, catalog, data);
     const lot = root.querySelector(`[data-lot="${plan.id}"]`);
@@ -58,7 +64,7 @@ function render(data) {
     lot.querySelector('[data-count-label]').textContent = view.countLabel;
     lot.querySelector('[data-lot-go]').textContent = view.lotLabel;
     // The hero does not advertise a sold-out Pass.
-    root.querySelector(`[data-hero="${plan.id}"]`).toggleAttribute('data-off', view.soldOut);
+    root.querySelector(`[data-hero="${plan.id}"]`).toggleAttribute('data-off', view.soldOut || view.waitlistOnly === true);
 
     const buy = root.querySelector(`[data-buy="${plan.id}"]`);
     buy.querySelector('[data-left]').textContent = view.seatsText;

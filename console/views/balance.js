@@ -40,6 +40,7 @@ import {
   getUnlimitedBusyBehavior,
   updateUnlimitedBusyBehavior,
   getPassStatus,
+  getPassWaitlist,
   createPassCheckout,
   setPassPaygFallback,
   cancelPassSubscription,
@@ -62,7 +63,7 @@ import {
 import {
   alertBody, alertView, describeAlertResult, featureUnavailable, keysView, parseTopupParam,
 } from '../budget-alerts.mjs';
-import { DEFAULT_MEMBER_TIERS_CATALOG, UNLIMITED_MODEL_CHOICES, UNLIMITED_PLAN, WHOLESALE_TIERS, getPassTierById, normalizeMemberTiersCatalog, resolveMemberCatalog } from '../../src/plans-data.mjs';
+import { DEFAULT_MEMBER_TIERS_CATALOG, UNLIMITED_MODEL_CHOICES, UNLIMITED_PLAN, WHOLESALE_TIERS, getPassTierById, normalizeMemberTiersCatalog, normalizePassCatalog, resolveMemberCatalog } from '../../src/plans-data.mjs';
 import { openPassPopup, passNotEligibleHtml, passReturnSearch, passSwitchAccountHtml } from '../../src/pass-signin.mjs';
 import { renderQRSvg } from '../../src/qr-svg.mjs';
 import {
@@ -387,7 +388,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       if (isUnlimitedMode) {
         root.innerHTML = `${renderSignedOutHtml(UNLIMITED_PLAN.id, undefined, signedOutOpts)}${renderBillingPointerCardHtml()}`;
       } else if (urlPassId) {
-        root.innerHTML = `${renderPassSignedOutHtml(urlPassId, { catalog: passCatalog, failed: passCatalogFailed })}`;
+        root.innerHTML = `${renderPassSignedOutHtml(urlPassId, { catalog: passCatalog, failed: passCatalogFailed, seat: new URLSearchParams(window.location.search).get('seat') === '1' })}`;
         // The sign-in card stands alone; the other states also point to Unlimited.
         if (!root.innerHTML.includes('data-pass-github')) root.innerHTML += renderUnlimitedPointerCardHtml();
       } else {
@@ -968,6 +969,8 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     waitlistEmail: '',
     waitlistJoinedTier: '',
     waitlistError: '',
+    emailError: '',
+    waitlist: null,
     waitlistOpen: (() => {
       try {
         return new URLSearchParams(window.location.search).get('waitlist') === '1';
@@ -989,8 +992,23 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
     }
   }
 
+  /** Loads the account's place in the waitlist. Without it the panel shows the plain form. */
+  async function refreshPassLine() {
+    if (!normalizePassCatalog(lastPlanCatalog).waitlistLine || passState.status?.active === true) {
+      passState.waitlist = null;
+      return;
+    }
+    const key = loadKey();
+    try {
+      const line = await getPassWaitlist();
+      if (closed || key !== loadKey()) return;
+      passState.waitlist = line;
+      paintPassPanel();
+    } catch { /* keep what is shown */ }
+  }
+
   /** GitHub sign-in replaces the key in this browser, so the buyer can save it first. */
-  function confirmPassAccountSwitch(tier) {
+  function confirmPassAccountSwitch(tier, { checkout = true } = {}) {
     openPassPopup(passSwitchAccountHtml()).addEventListener('click', async (e) => {
       const copy = e.target.closest?.('[data-pass-copy-key]');
       if (copy) {
@@ -1004,7 +1022,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         // Keeps a referral code that is still in the address.
         const back = new URLSearchParams(window.location.search);
         back.set('plan', tier);
-        back.set('go', 'checkout');
+        // From the waitlist the buyer comes back to see the number, not to pay.
+        back.set(checkout ? 'go' : 'waitlist', checkout ? 'checkout' : '1');
+        if (!checkout) back.delete('go');
         startGitHubSignIn({ search: passReturnSearch(back) });
       }
     });
@@ -1081,7 +1101,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
   if (passPanelSlot && !isUnlimitedMode) {
     passPanelSlot.addEventListener('input', (e) => {
       if (e.target.matches('[data-pass-invite-input]')) passState.inviteCode = e.target.value;
-      else if (e.target.matches('[data-pass-waitlist-email]')) passState.waitlistEmail = e.target.value;
+      else if (e.target.matches('[data-pass-waitlist-email], [data-pass-line-email]')) passState.waitlistEmail = e.target.value;
     });
     passPanelSlot.addEventListener('change', async (e) => {
       if (e.target.matches('[data-pass-waitlist-tier]')) {
@@ -1130,6 +1150,22 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         }
         return;
       }
+      if (e.target.closest('[data-pass-copy-invite]')) {
+        const link = passPanelSlot.querySelector('[data-pass-invite-link]');
+        try {
+          await navigator.clipboard.writeText(link.value);
+          toast?.('Invite link copied.');
+        } catch {
+          link.select();
+          toast?.('Could not copy. The link is selected, so you can copy it by hand.', 'error');
+        }
+        return;
+      }
+      const connect = e.target.closest('[data-pass-connect-github]');
+      if (connect) {
+        confirmPassAccountSwitch(connect.dataset.passConnectGithub, { checkout: false });
+        return;
+      }
       const cancelBtn = e.target.closest('[data-pass-cancel]');
       if (cancelBtn && !passState.busy) {
         passState.busy = true;
@@ -1150,9 +1186,31 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       }
     });
     passPanelSlot.addEventListener('submit', async (e) => {
+      const emailForm = e.target.closest('[data-pass-line-email-form]');
+      if (emailForm) {
+        e.preventDefault();
+        if (passState.busy) return;
+        passState.busy = true;
+        passState.emailError = '';
+        paintPassPanel();
+        try {
+          // Joining again keeps the place and stores the email.
+          await joinPassWaitlist({ tier: emailForm.dataset.passLineEmailForm, email: passState.waitlistEmail });
+          await refreshPassLine();
+          toast?.('Email saved.');
+        } catch (err) {
+          passState.emailError = passErrorMessage(err, 'Could not save the email.');
+        } finally {
+          passState.busy = false;
+          paintPassPanel();
+        }
+        return;
+      }
       const form = e.target.closest('[data-pass-waitlist-form]');
       if (!form || passState.busy) return;
       e.preventDefault();
+      // The form leaves out tiers the account already waits for, so the select decides.
+      passState.waitlistTier = form.querySelector('[data-pass-waitlist-tier]')?.value || passState.waitlistTier;
       passState.busy = true;
       passState.waitlistError = '';
       passState.waitlistJoinedTier = '';
@@ -1160,8 +1218,9 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
       try {
         const res = await joinPassWaitlist({ tier: passState.waitlistTier, email: passState.waitlistEmail });
         passState.waitlistJoinedTier = res?.tier || passState.waitlistTier;
+        await refreshPassLine();
       } catch (err) {
-        passState.waitlistError = passErrorMessage(err, 'Could not join the Round 2 waitlist.');
+        passState.waitlistError = passErrorMessage(err, 'Could not join the waitlist.');
       } finally {
         passState.busy = false;
         paintPassPanel();
@@ -2864,6 +2923,7 @@ export function mount(root, { openAccount, openSignIn, onAuthChanged, onPlanLoad
         passState.notice = 'Checkout complete.';
       }
       paintPassPanel();
+      refreshPassLine();
       maybeStartPassCheckout();
     }
     if (balRes.status === 'fulfilled') {
